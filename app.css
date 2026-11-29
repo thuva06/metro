@@ -111,9 +111,9 @@ button { -webkit-appearance: none; appearance: none; border-radius: 0; }
 .ccard .chours { display: flex; justify-content: space-between; margin-top: 12px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,.18); }
 .ccard .chours div { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; color: rgba(255,255,255,.85); }
 .ccard .chours b { font-weight: 400; font-size: 15px; color: #fff; }
-.ccard.big { margin-top: 6px; padding-bottom: 18px; }
+.ccard.full { margin-top: 6px; padding-bottom: 18px; }
 .ccard .cnow { display: flex; align-items: center; gap: 18px; margin-top: 10px; }
-.ccard.big .ctemp { font-size: 96px; letter-spacing: -4px; }
+.ccard.full .ctemp { font-size: 96px; letter-spacing: -4px; }
 .ccard .ccond { font-size: 22px; font-weight: 300; margin-top: 4px; }
 .range { display: flex; align-items: center; gap: 8px; flex: none; width: 46%; font-variant-numeric: tabular-nums; font-size: 15px; }
 .range span:first-child { color: var(--dim); width: 32px; text-align: right; }
@@ -416,6 +416,13 @@ svg.chart polyline, svg.spark polyline { stroke: #fff; }
 .hpv .panel { flex: none; width: 100vw; padding: 0 16px; overflow: hidden; touch-action: pan-y; }
 .hpv .hcard { width: 100%; margin: 0; }
 .cside { display: flex; align-items: center; gap: 12px; margin: 8px 0; }
+/* the way to every section, under Start's tiles, and the page that lists them */
+.allsect { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin: 14px 16px 0; font-size: 18px; font-weight: 300; color: var(--dim); }
+.allsect svg { transform: scaleX(-1); width: 22px; height: 22px; }
+.sect { padding: 10px 0 12px; border-bottom: 1px solid rgba(255,255,255,.08); }
+.sectname { display: flex; align-items: center; gap: 14px; font-size: 26px; font-weight: 300; }
+.sectpanels { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 6px 0 0 42px; font-size: 15px; color: var(--dim); }
+.sectpanels span { padding: 2px 0; }
 /* cricket, swipeable: the band, the balls by over, the crease, the overs */
 .ckband .ckside { display: flex; align-items: baseline; gap: 10px; margin-top: 10px; opacity: .72; }
 .ckband .ckside.on { opacity: 1; }

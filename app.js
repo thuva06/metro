@@ -448,6 +448,9 @@ function press(el) {
 
 /* ---------------------------------------------------------------- glyphs (Lucide, ISC) */
 const I = {
+  list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+  book: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/>',
+  cal: '<rect x="3" y="4" width="18" height="18"/><path d="M16 2v4M8 2v4M3 10h18"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
   moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
   cloud: '<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>',
@@ -744,6 +747,9 @@ function teamFaces(t, small) {
 function tiles() {
   const T = [];
   const w = S.weather;
+  // nothing yet (the TV still answering, the web slow): the tile stays, saying so, so its page can always be reached
+  const wait = (icon, line) => ['<div style="margin-top:4px">' + ico(icon, 40) + '</div><div class="t-line t-soft" style="margin-top:14px">' + esc(line) + '</div>'];
+  if (!w) T.push({ id: 'weather', size: 'w', c: C.cyan, label: 'Weather', faces: wait('sun', 'getting the weather') });
   if (w) T.push({ id: 'weather', size: 'w', c: w.day === false ? C.cobalt : C.cyan, label: 'Weather · ' + w.city, faces: [
     '<div style="display:flex;align-items:center;gap:14px"><div class="t-big" style="font-size:72px">' + w.temp + '°</div><div>' + ico(skyIcon(w.sky, w.day), 40) +
       '<div class="t-mid" style="font-size:22px;margin-top:4px">' + esc(w.condition) + '</div><div class="t-line t-soft">' + w.high + '° / ' + w.low + '°</div></div></div>',
@@ -753,22 +759,24 @@ function tiles() {
   T.push({ id: 'remote', size: 'm', c: S.accent, label: 'Remote', faces: ['<div style="display:flex;height:100%;align-items:center;justify-content:center">' + ico('pad', 64) + '</div>'] });
   T.push({ id: 'ac', size: 'm', c: C.steel, label: 'Air con', faces: ['<div style="margin-top:4px">' + ico('power', 40) + '</div><div class="t-mid" style="margin-top:14px">press</div><div class="t-line t-soft">' +
     'on or off</div>'] });
-  if (S.bayern) T.push({ id: 'bayern', size: 'w', c: C.red, label: 'FC Bayern', faces: teamFaces(S.bayern) });
+  T.push({ id: 'bayern', size: 'w', c: C.red, label: 'FC Bayern', faces: S.bayern ? teamFaces(S.bayern) : wait('trophy', 'fixtures, results and tables') });
   const ck = S.cricket || [], playing = ck.filter(inPlay);
   const cf = [...new Set(playing.concat([cricketNow(), ck.find((g) => g.state === 'pre'), [...ck].reverse().find((g) => g.state === 'post')].filter(Boolean)))].slice(0, 3).map((g) =>
     '<div class="t-k">' + (inPlay(g) ? 'live' : g.state === 'in' ? 'stumps' : g.state === 'pre' ? 'next' : 'result') + '</div><div class="t-line" style="margin-top:6px;font-weight:600">' + esc(g.home.short || g.home.name) + ' ' + esc(g.home.score) +
     '</div><div class="t-line" style="font-weight:600">' + esc(g.away.short || g.away.name) + ' ' + esc(g.away.score) + '</div><div class="t-line t-soft" style="margin-top:4px">' + esc(g.state === 'pre' ? when(g.start) : (g.note || g.status)) + '</div>');
-  // a match being played opens at once (its live scorecard); otherwise the matches
-  if (cf.length) T.push({ id: 'cricket', size: 'm', c: C.steel, label: 'Cricket', faces: cf, go: playing.length ? () => openGame(playing[0]) : null });
+  // the cricket page: every match, the ones being played first (the hero's cricket card opens the live one at once)
+  T.push({ id: 'cricket', size: 'm', c: C.steel, label: 'Cricket', faces: cf.length ? cf : wait('trophy', 'no matches right now') });
   const now = new Date(S.now);
   const ev = (S.calendar || [])[0];
   T.push({ id: 'calendar', size: 'm', c: C.navy, label: 'Calendar', faces: ['<div class="t-big" style="font-size:66px">' + now.toLocaleDateString('en-GB', { day: 'numeric', ...TZ }) +
     '</div><div class="t-mid" style="font-size:24px">' + now.toLocaleDateString('en-GB', { weekday: 'long', ...TZ }).toLowerCase() + '</div>']
     .concat(ev ? ['<div class="t-k">next</div><div class="t-head" style="margin-top:6px">' + esc(ev.name) + '</div><div class="t-line t-soft" style="margin-top:4px">' + esc(ev.when) + '</div>'] : []) });
   const f = films(), fl = (f.trending || []).slice(0, 5);
-  if (fl.length) T.push({ id: 'films', size: 'w', c: C.graphite, label: 'Films and series', pics: fl.map((t) => t.wide), faces: fl.map((t) =>
+  if (!fl.length) T.push({ id: 'films', at: 'trending', size: 'w', c: C.graphite, label: 'Films and series', faces: wait('film', 'Netflix, Prime Video and Shahid') });
+  if (fl.length) T.push({ id: 'films', at: 'trending', size: 'w', c: C.graphite, label: 'Films and series', pics: fl.map((t) => t.wide), faces: fl.map((t) =>
     '<div style="position:absolute;left:12px;right:12px;bottom:28px"><div class="t-k">' + esc(t.svc || 'trending') + '</div><div class="t-head" style="margin-top:4px;font-size:20px">' + esc(t.title) + '</div></div>') });
   const m = S.money;
+  if (!m) T.push({ id: 'money', size: 'm', c: C.teal, label: 'Money', faces: wait('coins', 'getting the rates') });
   if (m) T.push({ id: 'money', size: 'm', c: C.teal, label: 'Money', faces: [
     '<div class="t-k">AED 1,000 · Sri Lanka</div><div class="t-mid" style="margin-top:8px;font-size:32px">' + n0(m.lkr * 1000) + '</div><div class="t-line t-soft">rupees</div>',
     '<div class="t-k">AED 1,000 · India</div><div class="t-mid" style="margin-top:8px;font-size:32px">' + n0(m.inr * 1000) + '</div><div class="t-line t-soft">rupees</div>',
@@ -777,36 +785,40 @@ function tiles() {
     '<div class="t-k">' + esc(x.city) + '</div><div class="t-big" style="font-size:50px;margin-top:6px">' + x.time + '</div><div class="t-line t-soft">' +
     (x.city === 'Colombo' || x.city === 'Mumbai' ? (x.awake ? 'awake' : 'asleep') : x.day) + '</div>') });
   const news = (S.news || []).slice(0, 4);
+  if (!news.length) T.push({ id: 'news', size: 'w', c: C.crimson, label: 'News', faces: wait('globe', 'getting the news') });
   if (news.length) T.push({ id: 'news', size: 'w', c: C.crimson, label: 'News', pics: news.map((n) => n.image), faces: news.map((n) =>
     '<div style="position:absolute;left:12px;right:12px;bottom:28px"><div class="t-k">' + esc(n.source) + (storyAgo(n) ? ' · ' + esc(storyAgo(n)) : '') + '</div><div class="t-head" style="margin-top:4px">' + esc(n.title) + '</div></div>') });
   const r = S.radio;
-  if (r) T.push({ id: 'radio', size: 'm', c: C.orange, label: 'Radio', faces: [r.on ? '<div class="t-k">' + (r.playing ? 'on now' : r.tuning ? 'tuning in' : 'paused') + '</div><div class="t-mid" style="margin-top:8px;font-size:26px">' + esc(r.name) +
+  T.push({ id: 'radio', size: 'm', c: C.orange, label: 'Radio', faces: [r && r.on ? '<div class="t-k">' + (r.playing ? 'on now' : r.tuning ? 'tuning in' : 'paused') + '</div><div class="t-mid" style="margin-top:8px;font-size:26px">' + esc(r.name) +
     '</div><div class="t-line t-soft ellip">' + esc(r.song) + '</div>' : '<div style="margin-top:4px">' + ico('radio', 40) + '</div><div class="t-mid" style="margin-top:14px;font-size:24px">metro radio</div><div class="t-line t-soft">Tamil, Hindi, Sinhala</div>'] });
   const vids = (S.videos || []).slice(0, 4);
+  if (!vids.length) T.push({ id: 'youtube', size: 'm', c: C.ytred, label: 'YouTube', faces: wait('yt', 'your channels') });
   if (vids.length) T.push({ id: 'youtube', size: 'm', c: C.ytred, label: 'YouTube', pics: vids.map((v) => v.pic), faces: vids.map((v) =>
     '<div style="position:absolute;left:10px;right:10px;bottom:28px"><div class="t-line" style="font-weight:600;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">' + esc(v.title) + '</div></div>') });
-  if (S.playing) T.push({ id: 'notes', at: 1, size: 'w', c: C.orange, label: 'Playing · ' + S.playing.app, faces: ['<div style="display:flex;gap:12px;align-items:center;height:100%">' + ico('music', 44) +
+  if (S.playing) T.push({ id: 'notes', at: 'playing', size: 'w', c: C.orange, label: 'Playing · ' + S.playing.app, faces: ['<div style="display:flex;gap:12px;align-items:center;height:100%">' + ico('music', 44) +
     '<div style="min-width:0"><div class="t-head">' + esc(S.playing.title) + '</div><div class="t-line t-soft ellip">' + esc(S.playing.artist) + '</div></div></div>'] });
   const notes = S.notes || [];
   T.push({ id: 'notes', size: 'm', c: C.violet, label: 'Notifications', count: notes.length || '', faces: [notes.length ? '<div class="t-big" style="font-size:66px">' + notes.length + '</div><div class="t-line t-soft ellip">' + esc(notes[0].app) + '</div>' :
     '<div style="margin-top:6px">' + ico('bell', 40) + '</div><div class="t-line t-soft" style="margin-top:14px">all caught up</div>'] });
   const lv = S.live || [];
-  T.push({ id: 'cricket', at: 2, size: 'm', c: C.emerald, label: 'Scores', count: lv.length ? lv.length + ' live' : '', faces: lv.length ? lv.slice(0, 3).map((g) =>
+  T.push({ id: 'cricket', at: 'scores', size: 'm', c: C.emerald, label: 'Scores', count: lv.length ? lv.length + ' live' : '', faces: lv.length ? lv.slice(0, 3).map((g) =>
     '<div class="t-k ellip">' + esc(g.league) + '</div><div class="t-line" style="margin-top:6px;font-weight:600">' + esc(g.home.short || g.home.name) + ' ' + esc(g.home.score) + '</div><div class="t-line" style="font-weight:600">' +
     esc(g.away.short || g.away.name) + ' ' + esc(g.away.score) + '</div><div class="t-line t-soft">' + esc(g.status) + '</div>') : ['<div style="margin-top:6px">' + ico('trophy', 40) + '</div><div class="t-line t-soft" style="margin-top:14px">nothing live</div>'] });
-  if (S.germany) T.push({ id: 'bayern', at: 5, size: 'm', c: C.graphite, label: 'Germany', faces: teamFaces(S.germany, true).slice(0, 2) });
+  T.push({ id: 'bayern', at: 'germany', size: 'm', c: C.graphite, label: 'Germany', faces: S.germany ? teamFaces(S.germany, true).slice(0, 2) : wait('trophy', 'Die Mannschaft') });
   T.push({ id: 'photos', size: 'm', c: C.magenta, label: 'Photos', faces: ['<div style="display:flex;height:100%;align-items:center;justify-content:center">' + ico('image', 56) + '</div>',
     '<div class="t-mid" style="font-size:22px;margin-top:4px">your photos on the TV</div><div class="t-line t-soft" style="margin-top:6px">full screen, in a moment</div>'] });
+  if (!S.verse) T.push({ id: 'verse', size: 'w', c: C.mauve, label: 'Verse of the day', faces: wait('book', 'today\'s verse') });
   if (S.verse) T.push({ id: 'verse', size: 'w', c: C.mauve, label: 'Verse of the day', faces: ['<div class="t-line" style="font-size:17px;line-height:1.35;font-weight:350;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden">“' +
     esc(S.verse.text) + '”</div><div class="t-line t-soft" style="margin-top:6px">' + esc(S.verse.ref) + '</div>'] });
-  T.push({ id: 'films', size: 's', c: C.graphite, label: 'Search', faces: [ico('search')] });
+  T.push({ id: 'search', size: 's', c: C.graphite, label: 'Search', faces: [ico('search')] });
   T.push({ id: 'apps', size: 's', c: C.cobalt, label: 'Apps', faces: [ico('grid')] });
   T.push({ id: 'timer', size: 's', c: C.amber, label: 'Timer', faces: [ico('clock')] });
-  T.push({ id: 'cricket', at: 3, size: 's', c: C.emerald, label: 'Rankings', faces: [ico('trophy')] });
-  T.push({ id: 'remote', at: 1, size: 's', c: C.navy, label: 'Inputs', faces: [ico('hdmi')] });
-  T.push({ id: 'remote', at: 2, size: 's', c: C.magenta, label: 'Message', faces: [ico('chat')] });
-  T.push({ id: 'settings', at: 1, size: 's', c: C.steel, label: 'This TV', faces: [ico('tv')] });
+  T.push({ id: 'cricket', at: 'rankings', size: 's', c: C.emerald, label: 'Rankings', faces: [ico('trophy')] });
+  T.push({ id: 'remote', at: 'inputs', size: 's', c: C.navy, label: 'Inputs', faces: [ico('hdmi')] });
+  T.push({ id: 'remote', at: 'send', size: 's', c: C.magenta, label: 'Message', faces: [ico('chat')] });
+  T.push({ id: 'settings', at: 'this tv', size: 's', c: C.steel, label: 'This TV', faces: [ico('tv')] });
   T.push({ id: 'settings', size: 's', c: C.graphite, label: 'Settings', faces: [ico('gear')] });
+  T.push({ id: 'all', size: 's', c: C.graphite, label: 'All sections', faces: [ico('list')] });
   return T;
 }
 let picked = [];   // the titles shown, by the index their cards carry
@@ -841,7 +853,7 @@ function redrawTiles() {
   if (!box) return drawStart();
   const T = tiles();
   box.innerHTML = tileHtml(T);
-  box.querySelectorAll('.tile').forEach((el) => { const t = T[+el.dataset.i]; press(el); el.onclick = () => (t.go ? t.go() : open(t.id, t.at || 0)); });
+  box.querySelectorAll('.tile').forEach((el) => { const t = T[+el.dataset.i]; press(el); el.onclick = () => open(t.id, t.at || 0); });
   flips(T);
 }
 function tileHtml(T) {
@@ -893,17 +905,19 @@ function drawStart() {
   const w = S.weather;
   $('#startBody').innerHTML = '<div class="greet"><b>' + greeting() + '</b><span>' + esc(d) + '</span></div><section class="hero" id="hero"></section>' +
     '<div class="head"><b>today</b><span>' + esc(w ? w.temp + '° and ' + w.condition.toLowerCase() + ' in ' + w.city : '') + '</span></div><section id="tiles" class="tiles">' +
-    tileHtml(T) + '</section>' +
-    filmRow('trending', 'Netflix · Prime Video · Shahid', f.trending, 'wide', 1) +
-    filmRow('netflix top 10', 'films in the UAE this week', f.netflix, 'ranked', 2) +
-    filmRow('prime top 10', 'films in the UAE', f.prime, 'ranked', 3) +
-    filmRow('new on your services', 'just added in the UAE', f.fresh, 'wide', 4) +
-    filmRow('netflix series', 'top 10 this week', f.netflixShows, 'ranked', 5) +
-    filmRow('indian films', 'on your services', f.indian, 'poster', 6) +
-    filmRow('highly rated', 'IMDb 8 and above', f.rated, 'poster', 7);
-  document.querySelectorAll('#tiles .tile').forEach((el) => { const t = T[+el.dataset.i]; press(el); el.onclick = () => (t.go ? t.go() : open(t.id, t.at || 0)); });
+    tileHtml(T) + '</section><div class="allsect" id="allsect">all sections ' + ico('back') + '</div>' +
+    filmRow('trending', 'Netflix · Prime Video · Shahid', f.trending, 'wide', 'trending') +
+    filmRow('netflix top 10', 'films in the UAE this week', f.netflix, 'ranked', 'netflix') +
+    filmRow('prime top 10', 'films in the UAE', f.prime, 'ranked', 'prime video') +
+    filmRow('new on your services', 'just added in the UAE', f.fresh, 'wide', 'new') +
+    filmRow('netflix series', 'top 10 this week', f.netflixShows, 'ranked', 'series') +
+    filmRow('indian films', 'on your services', f.indian, 'poster', 'indian') +
+    filmRow('highly rated', 'IMDb 8 and above', f.rated, 'poster', 'highly rated');
+  document.querySelectorAll('#tiles .tile').forEach((el) => { const t = T[+el.dataset.i]; press(el); el.onclick = () => open(t.id, t.at || 0); });
+  const allLink = $('#allsect');
+  if (allLink) { press(allLink); allLink.onclick = () => open('all'); }
   document.querySelectorAll('#startBody [data-t]').forEach((el) => { press(el); el.onclick = () => openTitle(picked[+el.dataset.t]); });
-  document.querySelectorAll('#startBody [data-films]').forEach((el) => (el.onclick = () => open('films', +el.dataset.films)));
+  document.querySelectorAll('#startBody [data-films]').forEach((el) => (el.onclick = () => open('films', el.dataset.films)));
   drawHero();
   if (!launched && S) requestAnimationFrame(launchIn);
   $('#foot').textContent = 'From your TV · Metro ' + (S.version || '') + '. On an iPhone, Share › Add to Home Screen makes this an app.';
@@ -964,6 +978,24 @@ const inPlay = (g) => g.state === 'in' && !STOPPED.test((g.status || '') + ' ' +
 function cricketNow() {
   const ck = S.cricket || [];
   return ck.find(inPlay) || ck.find((g) => g.state === 'in') || ck.find((g) => g.state === 'pre') || null;
+}
+// every section, with its panels to go straight to: nothing is more than two taps from Start
+const SECTIONS = [['weather', 'sun'], ['cricket', 'trophy'], ['bayern', 'trophy'], ['films', 'film'], ['radio', 'radio'], ['youtube', 'yt'], ['news', 'globe'],
+  ['money', 'coins'], ['verse', 'book'], ['calendar', 'cal'], ['clocks', 'clock'], ['timer', 'clock'], ['ac', 'power'], ['remote', 'pad'], ['photos', 'image'],
+  ['apps', 'grid'], ['notes', 'bell'], ['search', 'search'], ['settings', 'gear']];
+function allSections() {
+  return SECTIONS.filter(([id]) => PAGES[id]).map(([id, icon]) => {
+    let panels = [];
+    try { panels = PAGES[id].items().map((it) => it[0]).filter(Boolean); } catch (e) { panels = []; }
+    return '<div class="sect"><div class="sectname tap" data-sect="' + esc(id) + '">' + ico(icon, 28) + '<span>' + esc(PAGES[id].name) + '</span></div>' +
+      (panels.length > 1 ? '<div class="sectpanels">' + panels.map((p) => '<span class="tap" data-sect="' + esc(id) + '" data-panel="' + esc(p) + '">' + esc(p) + '</span>').join('') + '</div>' : '') + '</div>';
+  }).join('');
+}
+// a match being played, large: both sides' flags and scores, where it stands; a tap opens its live scorecard
+function liveCard(g) {
+  const side = (s) => '<div class="ckside on">' + crest(s.logo, 'flag', s.name) + '<span class="nm">' + esc(s.name) + '</span><span class="sc">' + esc(String(s.score || '').replace(/\s*\(.*$/, '') || 'yet to bat') + '</span></div>';
+  return '<div class="band ckband tap" style="--c:' + C.red + ';margin-bottom:10px" data-g="' + gref(g) + '"><div class="t-k"><span class="ldot"></span>' + esc([g.league, g.detail].filter(Boolean).join(' · ')) + '</div>' +
+    side(g.home) + side(g.away) + '<div class="ckst" style="font-size:16px">' + esc(g.note || g.status) + '</div></div>';
 }
 function cricketItem(g) {
   return '<div class="item tap" data-g="' + gref(g) + '">' + ico('trophy') + '<div class="grow"><div class="t">' + esc(g.home.name) + ' <span class="dim">' + esc(g.home.score) + '</span></div><div class="t">' + esc(g.away.name) +
@@ -1330,7 +1362,7 @@ function cityCards() {
     '<p class="sub" style="margin-top:12px">Tap a city for its hours, its week and the details.</p>';
 }
 function cityNow(c) {
-  return '<div class="ccard big" style="background:' + skyTone(c.sky, c.day) + '"><div class="ctop"><div><div class="cname">' + esc(c.city) + '</div><div class="cmeta">' + esc(localTime(c)) + ' there</div></div></div>' +
+  return '<div class="ccard full" style="background:' + skyTone(c.sky, c.day) + '"><div class="ctop"><div><div class="cname">' + esc(c.city) + '</div><div class="cmeta">' + esc(localTime(c)) + ' there</div></div></div>' +
     '<div class="cnow"><div class="ctemp">' + c.temp + '°</div><div>' + ico(skyIcon(c.sky, c.day), 54) + '<div class="ccond">' + esc(String(c.condition || '').toLowerCase()) + '</div></div></div>' +
     '<div class="cmeta" style="margin-top:6px">feels like ' + c.feels + '° · ' + c.high + '° / ' + c.low + '°' + (c.humidity != null ? ' · humidity ' + c.humidity + '%' : '') + '</div></div>' +
     hoursChart(c.hours || []) + cityWeek(c, 3) + (c.at ? '<p class="sub" style="margin-top:12px">updated ' + ago(c.at) + '</p>' : '');
@@ -1370,10 +1402,13 @@ const PAGES = {
       (S.germany.tables || []).map((t) => '<div style="height:18px"></div>' + table(t)).join('') : none('No Germany matches yet')],
     ['germany news', () => teamNews((S.teamNews || {}).germany)],
   ] },
+  all: { name: 'all sections', items: () => [['sections', allSections]] },
   cricket: { name: 'cricket', items: () => [
     ['matches', () => { const g = S.cricket || []; if (!g.length) return none('No Sri Lanka or India matches in the next days');
-      const groups = [['live', g.filter(inPlay)], ['stumps and breaks', g.filter((x) => x.state === 'in' && !inPlay(x))], ['coming up', g.filter((x) => x.state === 'pre')], ['results', g.filter((x) => x.state === 'post').reverse()]];
-      return groups.map(([t, x]) => x.length ? '<div class="sec">' + t + '</div>' + x.map(cricketItem).join('') : '').join(''); }],
+      const live = g.filter(inPlay);
+      const groups = [['stumps and breaks', g.filter((x) => x.state === 'in' && !inPlay(x))], ['coming up', g.filter((x) => x.state === 'pre')], ['results', g.filter((x) => x.state === 'post').reverse()]];
+      return (live.length ? '<div class="sec">live</div>' + live.map(liveCard).join('') : '') +
+        groups.map(([t, x]) => x.length ? '<div class="sec">' + t + '</div>' + x.map(cricketItem).join('') : '').join(''); }],
     ['scores', scoresByLeague],
     ['rankings', rankings],
   ] },
@@ -1503,6 +1538,8 @@ function turnAway(then) {
 }
 function open(id, at, show) {
   if (!PAGES[id]) return;
+  // a panel by its name ("scores"): its place now, else the first
+  if (typeof at === 'string') { const i = PAGES[id].items().findIndex((it) => it[0] === at); at = i < 0 ? 0 : i; }
   const go = () => { if (page) stack.push(page); page = { id, at: at || 0, show }; history.pushState({ p: id }, ''); drawPage(true); };
   if (page) go(); else turnAway(go);
 }
@@ -1661,6 +1698,7 @@ function wire(panel) {
   panel.querySelectorAll('[data-show]').forEach((b) => (b.onclick = () => act('show', q('id', t.id))));
   panel.querySelectorAll('[data-trailer]').forEach((b) => (b.onclick = () => act('youtube', q('url', 'https://www.youtube.com/watch?v=' + t.trailer))));
   panel.querySelectorAll('[data-radio]').forEach((b) => (b.onclick = async () => { await act('radio', q('id', b.dataset.radio)); setTimeout(load, 2500); }));
+  panel.querySelectorAll('[data-sect]').forEach((b) => { press(b); b.onclick = () => open(b.dataset.sect, b.dataset.panel || 0); });
   panel.querySelectorAll('[data-radio-do]').forEach((b) => (b.onclick = async () => { await act('radio', q('do', b.dataset.radioDo), true); setTimeout(load, 1500); }));
   const ytq = panel.querySelector('#ytmq');
   if (ytq) {
@@ -2283,7 +2321,7 @@ function refreshNow() {
 // stations, the cities; then the TV's catalogue for films and series. Each answer does what it says.
 const PAGE_WORDS = {
   weather: 'weather forecast rain temperature hot humidity uv sunrise sunset', bayern: 'bayern football soccer bundesliga champions league germany table scorers',
-  cricket: 'cricket sri lanka india scores test odi t20 rankings scorecard', money: 'money rupee rupees lkr inr gold fuel petrol exchange rate convert dirham aed',
+  all: 'all sections everything pages menu list', cricket: 'cricket sri lanka india scores test odi t20 rankings scorecard', money: 'money rupee rupees lkr inr gold fuel petrol exchange rate convert dirham aed',
   news: 'news headlines stories', calendar: 'calendar holidays events dates month', clocks: 'clocks time world zones', verse: 'verse bible scripture',
   notes: 'notifications', films: 'films movies series shows netflix prime shahid top 10', radio: 'radio stations music listen', youtube: 'youtube videos',
   settings: 'settings accent colour color night alerts anywhere pair key', remote: 'remote keys inputs hdmi type power on off volume mute', apps: 'apps launch',
