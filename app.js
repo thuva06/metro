@@ -396,7 +396,33 @@ function when(ms) {
   return dayOf(ms) + ' ' + hm(ms);
 }
 function ago(ms) { const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; }
-const crest = (url, cls) => url ? '<img class="' + (cls || 'crest') + '" src="' + esc(url) + '" alt="" loading="lazy">' : '';
+// a crest or flag; a cricket side's carries its nation's flag to stand in when its own is missing ("Pakistan A")
+const crest = (url, cls, team) => {
+  const alt = team ? nationFlag(team) : '';
+  return url || alt ? '<img class="' + (cls || 'crest') + '" src="' + esc(url || alt) + '"' + (alt && alt !== url ? ' data-alt="' + esc(alt) + '"' : '') + ' alt="" loading="lazy">' : '';
+};
+// ESPN's flags for the nations (its team numbers), as on the TV
+const NATION_IDS = { 'Sri Lanka': 8, India: 6, England: 1, Australia: 2, 'South Africa': 3, 'West Indies': 4, 'New Zealand': 5, Pakistan: 7, Zimbabwe: 9,
+  Bangladesh: 25, Afghanistan: 40, Ireland: 29, Scotland: 30, Netherlands: 15, 'United Arab Emirates': 27, UAE: 27, 'United States of America': 11, USA: 11,
+  Namibia: 28, Oman: 37, Canada: 17, 'Hong Kong': 19, 'Papua New Guinea': 20, Nepal: 33, Kenya: 26, Uganda: 35 };
+const SIDE_ALIASES = { 'Pakistan Shaheens': 'Pakistan', 'England Lions': 'England', 'Ireland Wolves': 'Ireland', 'West Indies Academy': 'West Indies' };
+const SIDE_WORDS = /\s+(A|XI|Emerging|Emerging Players|Development|Academy|Select|Women|Under-?\s?\d\ds?|U-?\d\d|Board President's XI|President's XI|High Performance|Rising Stars|Legends|Masters)$/i;
+// the nation behind a side ("Pakistan A", "England Lions", "Sri Lanka Under-19s") and its flag; '' for a club
+function nationFlag(name) {
+  let n = String(name || '').trim();
+  n = SIDE_ALIASES[n] || n;
+  for (let i = 0; i < 3 && !NATION_IDS[n]; i++) n = n.replace(SIDE_WORDS, '').trim();
+  if (!NATION_IDS[n]) n = Object.keys(NATION_IDS).filter((k) => n.startsWith(k + ' ')).sort((a, b) => b.length - a.length)[0] || '';
+  return n ? 'https://a.espncdn.com/i/teamlogos/cricket/500/' + NATION_IDS[n] + '.png' : '';
+}
+// a picture that won't load gives way to the one it carries to stand in (once)
+document.addEventListener('error', (e) => {
+  const t = e.target;
+  if (!(t instanceof HTMLImageElement) || !t.dataset.alt) return;
+  const alt = t.dataset.alt;
+  delete t.dataset.alt;
+  t.src = alt;
+}, true);
 const bg = (url) => url ? "background-image:url('" + esc(url) + "')" : '';
 function spark(arr) {
   if (!arr || arr.length < 2) return '';
@@ -537,7 +563,7 @@ function slides() {
     esc(g.state === 'in' ? g.status : when(g.start)) + '</div></div></div>' });
   const ck = (S.cricket || []).find((x) => x.state === 'in') || (S.cricket || []).find((x) => x.state === 'pre');
   if (ck) L.push({ name: 'cricket', open: () => openGame(ck), html: '<div class="hcard flat" style="--c:' + C.steel + '"><div class="body" style="flex-direction:column;align-items:stretch">' +
-    [ck.home, ck.away].map((s) => '<div class="cside">' + (s.logo ? '<img src="' + esc(s.logo) + '" alt="">' : '') + '<span class="nm">' + esc(s.name) +
+    [ck.home, ck.away].map((s) => '<div class="cside">' + crest(s.logo, 'flag', s.name) + '<span class="nm">' + esc(s.name) +
     '</span><span class="sc">' + esc((s.score || '–').split('(')[0].trim()) + (s.score && s.score.includes('(') ? '<small>' + esc(s.score.split('(')[1].replace(')', '')) + '</small>' : '') + '</span></div>').join('') + '</div><div class="words"><div class="k">' + esc((ck.state === 'in' ? 'live · ' : 'next · ') + ck.league) +
     '</div><div class="ln">' + esc(ck.state === 'pre' ? when(ck.start) : (ck.note || ck.status)) + '</div></div></div>' });
   const w = S.weather;
@@ -975,7 +1001,7 @@ function rankings() {
   const r = S.rankings || [];
   if (!r.length) return none('No rankings yet');
   return r.map((t) => '<div class="sec">' + esc(t.format) + ' · ' + esc(t.updated) + '</div><table class="tbl">' + t.rows.map((x) => '<tr class="' + (/Sri Lanka|India/.test(x.team) ? 'us' : '') + '"><td class="n">' + x.rank + '</td><td>' +
-    crest(x.flag, '') + esc(x.team) + '</td><td class="g">' + x.rating + '</td></tr>').join('') + '</table>').join('');
+    crest(x.flag, '', x.team) + esc(x.team) + '</td><td class="g">' + x.rating + '</td></tr>').join('') + '</table>').join('');
 }
 function net() {
   const n = S.net || {}, sp = S.speed;
@@ -1031,7 +1057,7 @@ function matchItems() {
     setTimeout(loadMatch, 0);
     const wait = '<div class="skel" style="height:44px;margin-top:16px"></div><div class="skel" style="height:220px;margin-top:8px"></div>';
     if (g.sport === 'Cricket') return [['scorecard', () => '<div class="band" style="--c:' + C.steel + '"><div class="t-k">' + esc(g.league) + '</div><div class="mid" style="font-size:24px;margin-top:4px">' +
-      esc(g.detail || g.home.name + ' v ' + g.away.name) + '</div>' + [g.home, g.away].map((s) => '<div class="cside">' + crest(s.logo, '') + '<span class="nm">' + esc(s.name) + '</span><span class="sc">' + esc(s.score || '') + '</span></div>').join('') +
+      esc(g.detail || g.home.name + ' v ' + g.away.name) + '</div>' + [g.home, g.away].map((s) => '<div class="cside">' + crest(s.logo, '', s.name) + '<span class="nm">' + esc(s.name) + '</span><span class="sc">' + esc(s.score || '') + '</span></div>').join('') +
       '<div class="t-line" style="margin-top:6px">' + esc(g.note || g.status) + '</div></div>' + wait]];
     return [['summary', () => matchHead(g) + wait]];
   }
