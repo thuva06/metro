@@ -565,7 +565,7 @@ function slides() {
     '<div class="sc">' + esc(g.state === 'pre' ? hm(g.start) : g.home.score + '–' + g.away.score) + '</div>' + crest(g.away.logo, '') + '</div></div><div class="words"><div class="k">' +
     esc((g.state === 'in' ? 'live · ' : 'next · ') + g.league) + '</div><div class="ti" style="font-size:28px">' + esc(g.home.name + ' v ' + g.away.name) + '</div><div class="ln">' +
     esc(g.state === 'in' ? g.status : when(g.start)) + '</div></div></div>' });
-  const ck = (S.cricket || []).find((x) => x.state === 'in') || (S.cricket || []).find((x) => x.state === 'pre');
+  const ck = cricketNow();
   if (ck) L.push({ name: 'cricket', open: () => openGame(ck), html: '<div class="hcard flat" style="--c:' + C.steel + '"><div class="body" style="flex-direction:column;align-items:stretch">' +
     [ck.home, ck.away].map((s) => '<div class="cside">' + crest(s.logo, 'flag', s.name) + '<span class="nm">' + esc(s.name) +
     '</span><span class="sc">' + esc((s.score || '–').split('(')[0].trim()) + (s.score && s.score.includes('(') ? '<small>' + esc(s.score.split('(')[1].replace(')', '')) + '</small>' : '') + '</span></div>').join('') + '</div><div class="words"><div class="k">' + esc((ck.state === 'in' ? 'live · ' : 'next · ') + ck.league) +
@@ -754,11 +754,12 @@ function tiles() {
   T.push({ id: 'ac', size: 'm', c: C.steel, label: 'Air con', faces: ['<div style="margin-top:4px">' + ico('power', 40) + '</div><div class="t-mid" style="margin-top:14px">press</div><div class="t-line t-soft">' +
     'on or off</div>'] });
   if (S.bayern) T.push({ id: 'bayern', size: 'w', c: C.red, label: 'FC Bayern', faces: teamFaces(S.bayern) });
-  const ck = S.cricket || [];
-  const cf = [ck.find((g) => g.state === 'in'), ck.find((g) => g.state === 'pre'), [...ck].reverse().find((g) => g.state === 'post')].filter(Boolean).map((g) =>
-    '<div class="t-k">' + (g.state === 'in' ? 'live' : g.state === 'pre' ? 'next' : 'result') + '</div><div class="t-line" style="margin-top:6px;font-weight:600">' + esc(g.home.short || g.home.name) + ' ' + esc(g.home.score) +
+  const ck = S.cricket || [], playing = ck.filter(inPlay);
+  const cf = [...new Set(playing.concat([cricketNow(), ck.find((g) => g.state === 'pre'), [...ck].reverse().find((g) => g.state === 'post')].filter(Boolean)))].slice(0, 3).map((g) =>
+    '<div class="t-k">' + (inPlay(g) ? 'live' : g.state === 'in' ? 'stumps' : g.state === 'pre' ? 'next' : 'result') + '</div><div class="t-line" style="margin-top:6px;font-weight:600">' + esc(g.home.short || g.home.name) + ' ' + esc(g.home.score) +
     '</div><div class="t-line" style="font-weight:600">' + esc(g.away.short || g.away.name) + ' ' + esc(g.away.score) + '</div><div class="t-line t-soft" style="margin-top:4px">' + esc(g.state === 'pre' ? when(g.start) : (g.note || g.status)) + '</div>');
-  if (cf.length) T.push({ id: 'cricket', size: 'm', c: C.steel, label: 'Cricket', faces: cf });
+  // a match being played opens at once (its live scorecard); otherwise the matches
+  if (cf.length) T.push({ id: 'cricket', size: 'm', c: C.steel, label: 'Cricket', faces: cf, go: playing.length ? () => openGame(playing[0]) : null });
   const now = new Date(S.now);
   const ev = (S.calendar || [])[0];
   T.push({ id: 'calendar', size: 'm', c: C.navy, label: 'Calendar', faces: ['<div class="t-big" style="font-size:66px">' + now.toLocaleDateString('en-GB', { day: 'numeric', ...TZ }) +
@@ -840,7 +841,7 @@ function redrawTiles() {
   if (!box) return drawStart();
   const T = tiles();
   box.innerHTML = tileHtml(T);
-  box.querySelectorAll('.tile').forEach((el) => { const t = T[+el.dataset.i]; press(el); el.onclick = () => open(t.id, t.at || 0); });
+  box.querySelectorAll('.tile').forEach((el) => { const t = T[+el.dataset.i]; press(el); el.onclick = () => (t.go ? t.go() : open(t.id, t.at || 0)); });
   flips(T);
 }
 function tileHtml(T) {
@@ -900,7 +901,7 @@ function drawStart() {
     filmRow('netflix series', 'top 10 this week', f.netflixShows, 'ranked', 5) +
     filmRow('indian films', 'on your services', f.indian, 'poster', 6) +
     filmRow('highly rated', 'IMDb 8 and above', f.rated, 'poster', 7);
-  document.querySelectorAll('#tiles .tile').forEach((el) => { const t = T[+el.dataset.i]; press(el); el.onclick = () => open(t.id, t.at || 0); });
+  document.querySelectorAll('#tiles .tile').forEach((el) => { const t = T[+el.dataset.i]; press(el); el.onclick = () => (t.go ? t.go() : open(t.id, t.at || 0)); });
   document.querySelectorAll('#startBody [data-t]').forEach((el) => { press(el); el.onclick = () => openTitle(picked[+el.dataset.t]); });
   document.querySelectorAll('#startBody [data-films]').forEach((el) => (el.onclick = () => open('films', +el.dataset.films)));
   drawHero();
@@ -956,6 +957,13 @@ function footItem(g, res) {
   return '<div class="item tap" data-g="' + gref(g) + '">' + crest(g.home.logo) + '<div class="grow"><div class="t ellip">' + esc(g.home.name + ' v ' + g.away.name) + '</div><div class="s">' + esc(g.league) + ' · ' +
     esc(g.state === 'pre' ? dayOf(g.start) + ' ' + hm(g.start) : g.status) + '</div></div><div class="r">' + (g.state === 'pre' ? '' : esc(g.home.score + '–' + g.away.score)) +
     (res && g.outcome ? ' <span class="sq ' + g.outcome + '">' + g.outcome + '</span>' : '') + '</div>' + chev + '</div>';
+}
+// a match being played now (not at stumps, lunch, tea or a rain break)
+const inPlay = (g) => g.state === 'in' && !STOPPED.test((g.status || '') + ' ' + (g.note || ''));
+// the cricket to lead with: Sri Lanka's or India's match being played, else one between sessions, else the next
+function cricketNow() {
+  const ck = S.cricket || [];
+  return ck.find(inPlay) || ck.find((g) => g.state === 'in') || ck.find((g) => g.state === 'pre') || null;
 }
 function cricketItem(g) {
   return '<div class="item tap" data-g="' + gref(g) + '">' + ico('trophy') + '<div class="grow"><div class="t">' + esc(g.home.name) + ' <span class="dim">' + esc(g.home.score) + '</span></div><div class="t">' + esc(g.away.name) +
@@ -1363,9 +1371,9 @@ const PAGES = {
     ['germany news', () => teamNews((S.teamNews || {}).germany)],
   ] },
   cricket: { name: 'cricket', items: () => [
-    ['sri lanka · india', () => { const g = S.cricket || []; if (!g.length) return none('No Sri Lanka or India matches in the next days');
-      return ['in', 'pre', 'post'].map((st) => { const x = g.filter((y) => y.state === st); return x.length ? '<div class="sec">' + ({ in: 'live', pre: 'coming up', post: 'results' })[st] + '</div>' + x.map(cricketItem).join('') : ''; }).join(''); }],
-    ['scorecard', scorecard],
+    ['matches', () => { const g = S.cricket || []; if (!g.length) return none('No Sri Lanka or India matches in the next days');
+      const groups = [['live', g.filter(inPlay)], ['stumps and breaks', g.filter((x) => x.state === 'in' && !inPlay(x))], ['coming up', g.filter((x) => x.state === 'pre')], ['results', g.filter((x) => x.state === 'post').reverse()]];
+      return groups.map(([t, x]) => x.length ? '<div class="sec">' + t + '</div>' + x.map(cricketItem).join('') : '').join(''); }],
     ['scores', scoresByLeague],
     ['rankings', rankings],
   ] },
@@ -1797,8 +1805,8 @@ function drawBar() {
 
 /* ---------------------------------------------------------------- scores and team news from the internet, with the TV off */
 // ESPN as the TV reads it (it lets a page ask it straight): every game today in the big leagues and the men's
-// internationals, Bayern's and Germany's next game, results and tables, their news, a match in full, a story, and Sri
-// Lanka's or India's scorecard. Away from home with the TV off, every two minutes while something is live, else ten.
+// internationals, Bayern's and Germany's next game, results and tables, their news, a match in full, a story. Away from
+// home with the TV off, every two minutes while something is live, else ten.
 const ESPN = 'https://site.api.espn.com/apis/site/v2/sports/soccer';
 const ESPN_CRICKET = 'https://site.web.api.espn.com/apis';
 const LEAGUES = [['eng.1', 'Premier League'], ['ger.1', 'Bundesliga'], ['esp.1', 'LaLiga'], ['uefa.champions', 'Champions League'], ['ita.1', 'Serie A'],
@@ -1904,8 +1912,6 @@ async function cloudGames() {
   S.games = games.slice().sort((a, b) => (a.state !== 'in') - (b.state !== 'in') || a.league.localeCompare(b.league) || a.start - b.start).slice(0, 60);
   S.live = games.filter((g) => g.state === 'in').slice(0, 12);
   S.cricket = games.filter(ourCricket).sort((a, b) => a.start - b.start);
-  const ours = games.find((g) => ourCricket(g) && g.state === 'in') || games.filter((g) => ourCricket(g) && g.state === 'post').sort((a, b) => b.start - a.start)[0];
-  if (ours) { const sc = await cloudScorecard(ours.leagueId, ours.id, ours).catch(() => null); if (sc && sc.ok) S.scorecard = sc; }
   return games.sort((a, b) => rank(a) - rank(b)).some((g) => g.live);
 }
 
@@ -2392,8 +2398,8 @@ setInterval(() => {
   getFeeds().then((got) => { if (got && page && page.id === 'news' && pivot) drawPage(false); });
 }, 30000);
 setInterval(() => { if (!page && S) drawStatus(); }, 15000);
-// a live scorecard, ball by ball: every 15 s
-setInterval(() => { if (!document.hidden && page && page.id === 'match' && page.show && page.show.sport === 'Cricket' && page.show.state === 'in') loadMatch(); }, 15000);
+// a live scorecard, ball by ball: every 10 s
+setInterval(() => { if (!document.hidden && page && page.id === 'match' && page.show && page.show.sport === 'Cricket' && page.show.state === 'in') loadMatch(); }, 10000);
 // away from home, the TV's app icons come through the relay too
 if (AWAY) new MutationObserver(() => document.querySelectorAll('img[data-icon]:not([src])').forEach((im) => {
   im.setAttribute('src', 'data:,');
