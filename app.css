@@ -416,6 +416,38 @@ svg.chart polyline, svg.spark polyline { stroke: #fff; }
 .hpv .panel { flex: none; width: 100vw; padding: 0 16px; overflow: hidden; touch-action: pan-y; }
 .hpv .hcard { width: 100%; margin: 0; }
 .cside { display: flex; align-items: center; gap: 12px; margin: 8px 0; }
+/* cricket, swipeable: the band, the balls by over, the crease, the overs */
+.ckband .ckside { display: flex; align-items: baseline; gap: 10px; margin-top: 10px; opacity: .72; }
+.ckband .ckside.on { opacity: 1; }
+.ckside img { width: 34px; height: 24px; object-fit: contain; flex: none; align-self: center; }
+.ckside .nm { font-size: 21px; font-weight: 300; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ckside .ov { font-size: 14px; color: rgba(255,255,255,.82); font-variant-numeric: tabular-nums; flex: none; }
+.ckside .sc { font-size: 30px; font-weight: 300; font-variant-numeric: tabular-nums; flex: none; }
+.ckst { font-size: 19px; font-weight: 300; line-height: 1.25; margin-top: 12px; }
+.ldot { display: inline-block; width: 8px; height: 8px; background: #fff; margin-right: 8px; vertical-align: 1px; animation: ldot 1.4s ease-in-out infinite; }
+@keyframes ldot { 50% { opacity: .25; } }
+.overs .ov { margin: 0 0 12px; }
+.ovh { font-size: 12px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--dim); margin-bottom: 6px; }
+.ovh b { color: #fff; font-weight: 600; }
+.ovh b.w { color: #ff6b7a; }
+.ovsep { margin: 18px 0 4px; }
+.bbrow { display: flex; flex-wrap: wrap; gap: 6px; }
+.bb { width: 38px; height: 38px; flex: none; display: flex; align-items: center; justify-content: center; font-size: 17px; font-weight: 600; color: #fff; background: rgba(255,255,255,.12); font-variant-numeric: tabular-nums; }
+.bb.k-dot { font-weight: 400; }
+.bb.k-four { background: #1e9e4a; }
+.bb.k-six { background: #8a2be2; }
+.bb.k-wicket { background: #e0283c; }
+.bb.k-extra { background: #f0a30a; color: #000; font-size: 13px; }
+.bb.fresh { animation: chipin .5s cubic-bezier(.1,.9,.2,1); }
+@keyframes chipin { from { transform: scale(.4); opacity: 0; } }
+.moment { display: inline-block; margin-left: 10px; padding: 1px 8px; color: #fff; letter-spacing: .12em; animation: chipin .5s cubic-bezier(.1,.9,.2,1); }
+.moment.k-four { background: #1e9e4a; }
+.moment.k-six { background: #8a2be2; }
+.moment.k-wicket { background: #e0283c; }
+.ckr { font-size: 24px; font-weight: 300; font-variant-numeric: tabular-nums; }
+.bl { display: flex; gap: 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,.08); }
+.bl .t { font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.bl .s { font-size: 15px; }
 .cside img { width: 40px; height: 28px; object-fit: contain; flex: none; }
 .cside .nm { font-size: 22px; font-weight: 300; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cside .sc { font-size: 22px; flex: none; font-variant-numeric: tabular-nums; }

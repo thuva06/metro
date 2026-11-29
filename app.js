@@ -1004,16 +1004,6 @@ function teamNews(l) {
   return l.map((n) => { storyList.push(n); return '<div class="news tap" data-story="' + (storyList.length - 1) + '">' + (n.image ? '<div class="pic" style="' + bg(n.image) + '"></div>' : '') + '<div class="s">' + ago(n.at) +
     (n.by ? ' · ' + esc(n.by) : '') + '</div><div class="t">' + esc(n.title) + '</div><p class="sub" style="margin:6px 0 0">' + esc(n.text) + '</p></div>'; }).join('');
 }
-function scorecard(given) {
-  const c = given || S.scorecard;
-  if (!c) return none('No Sri Lanka or India scorecard right now');
-  return '<div class="band" style="--c:' + C.steel + '"><div class="t-k">' + esc(c.league) + '</div><div class="mid" style="font-size:24px;margin-top:4px">' + esc(c.title) + '</div><div class="t-line" style="margin-top:6px">' + esc(c.status) +
-    '</div></div>' + c.innings.slice().reverse().map((i) => '<div class="sec">' + esc(i.team) + ' · ' + esc(i.total) + (i.overs ? ' (' + esc(i.overs) + ' ov)' : '') + (i.current ? ' · batting' : '') + '</div>' +
-    '<table class="tbl card"><tr class="hd"><td>batting</td><td>R</td><td>B</td><td>4s</td><td>6s</td></tr>' + i.batters.map((b) => '<tr><td><div>' + esc(b.name) + (b.notOut ? ' *' : '') + '</div><div class="s">' + esc(b.out) +
-    '</div></td><td><b>' + b.runs + '</b></td><td>' + b.balls + '</td><td>' + b.fours + '</td><td>' + b.sixes + '</td></tr>').join('') + '</table>' +
-    '<table class="tbl card"><tr class="hd"><td>bowling</td><td>O</td><td>M</td><td>R</td><td>W</td></tr>' + i.bowlers.map((b) => '<tr><td>' + esc(b.name) + '</td><td>' + esc(b.overs) + '</td><td>' + b.maidens + '</td><td>' + b.runs +
-    '</td><td><b>' + b.wickets + '</b></td></tr>').join('') + '</table>').join('') + (c.toss ? '<p class="sub" style="margin-top:12px">' + esc(c.toss) + (c.venue ? ' · ' + esc(c.venue) : '') + '</p>' : '');
-}
 function scoresByLeague() {
   const g = S.games || [];
   if (!g.length) return none('No games today');
@@ -1040,8 +1030,13 @@ async function loadMatch() {
   if (!g) return;
   const j = await act(g.sport === 'Cricket' ? 'cricket' : 'match', q('id', g.id) + (g.sport === 'Cricket' ? '&' + q('league', g.leagueId || '') : ''), true);
   if (!j || !j.ok || !page || page.id !== 'match' || page.show !== g) return;
+  const had = page.data;
+  // the ball just bowled, when it is new since the last look: it pops in, and a four, a six or a wicket is said
+  const was = had && had.balls && had.balls[had.balls.length - 1], now = j.balls && j.balls[j.balls.length - 1];
+  page.freshBall = was && now && was.k !== now.k ? now.k : null;
   page.data = j;
-  drawPage(false);
+  if (had && pivot && PAGES.match.items().length === pivot.panels().length) pivot.panels().forEach((_, i) => redrawPanel(i));
+  else drawPage(false);
 }
 const ballIco = '<svg class="mi" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7l4 3-1.5 5h-5L8 10z"/></svg>';
 function momentIcon(k) {
@@ -1075,17 +1070,95 @@ function formBlock(name, logo, f) {
     (f.out.length ? '<div class="sec">out</div>' + f.out.map((o) => '<div class="item"><div class="grow"><div class="t">' + esc(o.name) + '</div><div class="s">' + esc(o.why) + '</div></div></div>').join('') : '');
 }
 const ordinal = (n) => (n % 100 >= 11 && n % 100 <= 13) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' })[n % 10] || 'th';
+/* ---------------------------------------------------------------- cricket, swipeable */
+// a cricket match as panels to swipe through: live (the score, the chase, every ball of the last overs, the crease),
+// each innings' card, and every over ball by ball
+function cricketItems(g, d) {
+  const live = (d.state || g.state) === 'in', balls = d.balls || [];
+  const items = [[live ? 'live' : 'summary', () => cricketHead(g, d) + (balls.length ? '<div class="sec">' + (live ? 'ball by ball' : 'the last overs') + momentPill(balls) + '</div>' + ballStrip(balls, 5, live) : '') +
+    crease(d, balls) + (d.toss || d.venue ? '<p class="sub" style="margin-top:16px">' + esc([d.toss, d.venue].filter(Boolean).join(' · ')) + '</p>' : '')]];
+  const seen = {};
+  (d.innings || []).forEach((i) => {
+    seen[i.team] = (seen[i.team] || 0) + 1;
+    const side = (d.sides || []).find((x) => x.name === i.team) || {};
+    const twice = (d.innings || []).filter((x) => x.team === i.team).length > 1;
+    items.push([((side.short || i.team) + (twice ? ' ' + seen[i.team] + ordinal(seen[i.team]) : '')).toLowerCase(), () => inningsCard(i)]);
+  });
+  if (balls.length) items.push(['overs', () => oversList(balls)]);
+  return items;
+}
+// the band: each side's flag, name and score (the side batting bright, its overs on the score's line), where it
+// stands, and the chase: what's needed, the run rates now and needed
+function cricketHead(g, d) {
+  const live = (d.state || g.state) === 'in';
+  const side = (s) => {
+    const x = (d.sides || []).find((y) => y.name === s.name) || {};
+    const score = x.score || String(s.score || '').split(' (')[0];
+    return '<div class="ckside' + (x.batting || !live ? ' on' : '') + '">' + crest(s.logo, 'flag', s.name) + '<span class="nm">' + esc(s.name) + '</span>' +
+      (x.batting && x.overs ? '<span class="ov">' + esc(x.overs) + ' ov</span>' : '') + '<span class="sc">' + esc(score || 'yet to bat') + '</span></div>';
+  };
+  const rates = [d.chase, d.crr && 'CRR ' + d.crr, d.rrr && 'RRR ' + d.rrr].filter(Boolean).join(' · ');
+  return '<div class="band ckband" style="--c:' + (live ? C.red : C.steel) + '"><div class="t-k">' + (live ? '<span class="ldot"></span>' : '') + esc([g.league, g.detail].filter(Boolean).join(' · ')) + '</div>' +
+    side(g.home) + side(g.away) + '<div class="ckst">' + esc(d.status || g.note || g.status) + '</div>' + (rates ? '<div class="t-line" style="margin-top:4px">' + esc(rates) + '</div>' : '') + '</div>';
+}
+// the balls by over, newest over first: its number and runs, then its balls in the order bowled
+function byOver(balls) {
+  const out = [];
+  balls.forEach((b) => { const o = out[out.length - 1]; if (o && o.o === b.o) o.balls.push(b); else out.push({ o: b.o, balls: [b] }); });
+  return out.reverse();
+}
+// a ball's square ("k-four": the kinds' classes are prefixed, apart from the page's other chips and dots)
+const chip = (b) => '<span class="bb k-' + esc(b.t) + (b.k === (page && page.freshBall) ? ' fresh' : '') + '">' + esc(b.c) + '</span>';
+function overHead(ov, now, live) {
+  const last = ov.balls[ov.balls.length - 1];
+  return (ov.o === now && live ? 'this over' : ov.o + ordinal(ov.o)) + ' · <b>' + last.or + ' run' + (last.or === 1 ? '' : 's') + '</b>' + (last.ow ? ' · <b class="w">' + last.ow + ' wkt' + (last.ow === 1 ? '' : 's') + '</b>' : '');
+}
+function ballStrip(balls, max, live) {
+  const now = balls[balls.length - 1].o;
+  return '<div class="overs">' + byOver(balls).slice(0, max).map((ov) => '<div class="ov"><div class="ovh">' + overHead(ov, now, live) + '</div><div class="bbrow">' + ov.balls.map(chip).join('') + '</div></div>').join('') + '</div>';
+}
+// a four, a six or a wicket just now: said beside "ball by ball" as it pops in
+function momentPill(balls) {
+  const b = balls[balls.length - 1];
+  const word = { four: 'four', six: 'six', wicket: 'wicket' }[b && b.t];
+  return word && b.k === (page && page.freshBall) ? '<span class="moment k-' + esc(b.t) + '">' + word + '</span>' : '';
+}
+// at the crease: the two batters (runs, balls, boundaries) and the bowler of the last ball (his figures)
+function crease(d, balls) {
+  const inn = (d.innings || []).find((i) => i.current);
+  if (!inn) return '';
+  const bat = inn.batters.filter((b) => b.notOut && b.out === 'batting');
+  const who = balls.length ? String(balls[balls.length - 1].line || '').split(' to ')[0].trim() : '';
+  const bowler = who && inn.bowlers.find((b) => b.name === who || b.name.endsWith(' ' + who) || who.endsWith(b.name.split(' ').pop()));
+  if (!bat.length && !bowler) return '';
+  return '<div class="sec">at the crease</div>' + bat.map((b) => '<div class="item"><div class="grow"><div class="t">' + esc(b.name) + '</div><div class="s">' + b.balls + ' balls · ' + b.fours + ' fours · ' + b.sixes + ' sixes</div></div><div class="r ckr">' + b.runs + '*</div></div>').join('') +
+    (bowler ? '<div class="item"><div class="grow"><div class="t">' + esc(bowler.name) + '</div><div class="s">bowling · ' + esc(bowler.overs) + ' overs · ' + bowler.maidens + ' maidens</div></div><div class="r ckr">' + bowler.wickets + '/' + bowler.runs + '</div></div>' : '');
+}
+// one innings' card: the total, the batting, the bowling
+function inningsCard(i) {
+  return '<div class="sec">' + esc(i.team) + ' · ' + esc(i.total) + (i.overs ? ' (' + esc(i.overs) + ' ov)' : '') + (i.current ? ' · batting' : '') + '</div>' +
+    '<table class="tbl card"><tr class="hd"><td>batting</td><td>R</td><td>B</td><td>4s</td><td>6s</td></tr>' + i.batters.map((b) => '<tr' + (b.notOut && b.out === 'batting' ? ' class="us"' : '') + '><td><div>' + esc(b.name) + (b.notOut ? ' *' : '') + '</div><div class="s">' + esc(b.out) +
+    '</div></td><td><b>' + b.runs + '</b></td><td>' + b.balls + '</td><td>' + b.fours + '</td><td>' + b.sixes + '</td></tr>').join('') + '</table>' +
+    '<table class="tbl card"><tr class="hd"><td>bowling</td><td>O</td><td>M</td><td>R</td><td>W</td></tr>' + i.bowlers.map((b) => '<tr><td>' + esc(b.name) + '</td><td>' + esc(b.overs) + '</td><td>' + b.maidens + '</td><td>' + b.runs +
+    '</td><td><b>' + b.wickets + '</b></td></tr>').join('') + '</table>';
+}
+// every over of the innings, newest first: its runs, then each ball, newest first, with what happened
+function oversList(balls) {
+  const now = balls[balls.length - 1].o;
+  return byOver(balls).map((ov) => '<div class="ovh ovsep">' + overHead(ov, now, true) + '</div>' + ov.balls.slice().reverse().map((b) =>
+    '<div class="bl">' + chip(b) + '<div class="grow"><div class="t">' + esc(b.l) + '</div><div class="s">' + esc(b.line) + '</div></div></div>').join('')).join('');
+}
 function matchItems() {
   const g = page.show, d = page.data;
   if (!d) {
     setTimeout(loadMatch, 0);
     const wait = '<div class="skel" style="height:44px;margin-top:16px"></div><div class="skel" style="height:220px;margin-top:8px"></div>';
-    if (g.sport === 'Cricket') return [['scorecard', () => '<div class="band" style="--c:' + C.steel + '"><div class="t-k">' + esc(g.league) + '</div><div class="mid" style="font-size:24px;margin-top:4px">' +
+    if (g.sport === 'Cricket') return [[g.state === 'in' ? 'live' : 'summary', () => '<div class="band" style="--c:' + C.steel + '"><div class="t-k">' + esc(g.league) + '</div><div class="mid" style="font-size:24px;margin-top:4px">' +
       esc(g.detail || g.home.name + ' v ' + g.away.name) + '</div>' + [g.home, g.away].map((s) => '<div class="cside">' + crest(s.logo, '', s.name) + '<span class="nm">' + esc(s.name) + '</span><span class="sc">' + esc(s.score || '') + '</span></div>').join('') +
       '<div class="t-line" style="margin-top:6px">' + esc(g.note || g.status) + '</div></div>' + wait]];
     return [['summary', () => matchHead(g) + wait]];
   }
-  if (g.sport === 'Cricket') return [['scorecard', () => scorecard(d)]];
+  if (g.sport === 'Cricket') return cricketItems(g, d);
   const G = d.game || g;
   // in the order they happened: half time after 45 and its added minutes, 90'+2' as 92
   const at = (m) => /^HT/i.test(m.min) || m.kind === 'ht' ? 45.9 : /^FT/i.test(m.min) ? 999 : (m.min.match(/\d+/g) || [0]).reduce((x, y) => +x + +y, 0);
@@ -2060,8 +2133,43 @@ async function cloudScorecard(leagueId, id, g) {
   }).filter(Boolean);
   const note = (t) => (((d.notes || []).find((x) => x.type === t)) || {}).text || '';
   const sides = (comp.competitors || []).map((c) => (c.team || {}).displayName || '');
+  // each side's line: its innings ("216/9", "356 & 133/3"), its overs while batting
+  const lines = (comp.competitors || []).map((c) => {
+    const name = (c.team || {}).displayName || '', batting = current >= 0 && heads[current].team === name;
+    return { name, short: (c.team || {}).abbreviation || '', score: Object.keys(heads).map(Number).sort((x, y) => x - y).filter((n) => heads[n].team === name).map((n) => heads[n].text).join(' & '),
+      overs: batting ? String(heads[current].overs || '').replace(/\.0$/, '') : '', batting };
+  });
+  const bb = await cloudBalls(leagueId, id).catch(() => null);
   return { ok: true, title: comp.description || (header.title || '').split(' (')[0] || (g ? g.home.name + ' v ' + g.away.name : sides.join(' v ')), league: tidyLeague((header.league || {}).name),
-    status: summary, live: playing, venue: (((d.gameInfo || {}).venue) || {}).fullName || '', toss: plainE(note('toss').replace(/ ,/g, ',')), innings };
+    status: summary, live: playing, state, venue: (((d.gameInfo || {}).venue) || {}).fullName || '', toss: plainE(note('toss').replace(/ ,/g, ',')), innings, sides: lines,
+    balls: bb ? bb.balls : [], crr: bb ? bb.crr : '', rrr: bb ? bb.rrr : '', chase: bb ? bb.chase : '' };
+}
+// ball by ball from ESPN's commentary, as the TV reads it: 25 balls a page, oldest first; the last page (remembered)
+// and the one before
+const ballPages = new Map();
+async function cloudBalls(leagueId, id) {
+  const base = ESPN_CRICKET + '/site/v2/sports/cricket/' + encodeURIComponent(leagueId) + '/playbyplay?event=' + encodeURIComponent(id);
+  const page = async (p) => ((await espn(base + '&page=' + p, 8000)) || {}).commentary || {};
+  let p = ballPages.get(id) || Math.max(1, +((await page(1)).pageCount) || 1);
+  let last = await page(p);
+  if ((+last.pageCount || p) > p) { p = +last.pageCount; last = await page(p); }
+  ballPages.set(id, p);
+  const items = (p > 1 ? ((await page(p - 1)).items || []) : []).concat(last.items || []);
+  const fig = (n) => (Number.isFinite(+n) && +n > 0 ? (+n).toFixed(2) : '');
+  const seen = new Set();
+  const balls = items.map((o) => {
+    const ov = o.over || {}, what = String((o.playType || {}).description || '').toLowerCase(), runs = +o.scoreValue || 0;
+    if (!(+ov.number > 0)) return null;
+    const out = ((o.dismissal || {}).dismissal) || what === 'out';
+    const [t, c] = out ? ['wicket', 'W'] : /wide/.test(what) ? ['extra', runs > 1 ? runs + 'wd' : 'wd'] : /no ball/.test(what) ? ['extra', runs > 1 ? runs + 'nb' : 'nb'] :
+      /leg bye/.test(what) ? ['extra', runs + 'lb'] : /bye/.test(what) ? ['extra', runs + 'b'] : what === 'six' || runs === 6 ? ['six', '6'] : what === 'four' || runs === 4 ? ['four', '4'] : runs === 0 ? ['dot', '•'] : ['runs', '' + runs];
+    return { k: String(o.id || o.sequence), i: +((o.innings || {}).number) || +o.period || 0, o: +ov.number, l: Number.isFinite(+ov.overs) ? (+ov.overs).toFixed(1) : '', c, t, line: String(o.shortText || ''), or: +ov.runs || 0, ow: +ov.wickets || 0 };
+  }).filter((b) => b && !seen.has(b.k) && seen.add(b.k));
+  if (!balls.length) return null;
+  const inn = balls[balls.length - 1].i, li = (items[items.length - 1] || {}).innings || {};
+  // ("chase", never "need": that word in a reply means the TV wants the pairing code)
+  const chase = +li.target > 0 && +li.remainingRuns > 0 && +li.remainingBalls > 0 ? 'need ' + li.remainingRuns + ' from ' + li.remainingBalls + ' balls' : '';
+  return { balls: balls.filter((b) => b.i === inn).slice(-50), crr: fig(li.runRate), rrr: fig(li.requiredRunRate), chase };
 }
 
 // with the TV off: its pages that ask it for more (a match, a scorecard, a story) ask ESPN instead
@@ -2278,12 +2386,14 @@ window.metroOnPage = () => !!page;
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (AWAY) Relay.wake(); load(); live(); } });
 setInterval(() => {
   if (document.hidden) return;
-  if (page && page.id === 'match' && page.show && page.show.state === 'in') return loadMatch();
+  if (page && page.id === 'match' && page.show && page.show.state === 'in') return page.show.sport === 'Cricket' ? undefined : loadMatch();
   if (!(page && ['remote', 'title', 'photos', 'films', 'settings', 'money', 'timer', 'apps', 'match', 'story'].includes(page.id))) load();
   cloud();
   getFeeds().then((got) => { if (got && page && page.id === 'news' && pivot) drawPage(false); });
 }, 30000);
 setInterval(() => { if (!page && S) drawStatus(); }, 15000);
+// a live scorecard, ball by ball: every 15 s
+setInterval(() => { if (!document.hidden && page && page.id === 'match' && page.show && page.show.sport === 'Cricket' && page.show.state === 'in') loadMatch(); }, 15000);
 // away from home, the TV's app icons come through the relay too
 if (AWAY) new MutationObserver(() => document.querySelectorAll('img[data-icon]:not([src])').forEach((im) => {
   im.setAttribute('src', 'data:,');
