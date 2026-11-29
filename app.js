@@ -548,7 +548,7 @@ document.addEventListener('click', async (e) => {
   if (page && page.id === 'remote' && pivot) redrawPanel(pivot.at);
 });
 
-// the hero's slides: the film at No. 1, Bayern's match, the cricket, the weather, the rupee; the phone scrolls them
+// the hero's slides: the film at No. 1, the verse of the day, Bayern's match, the cricket, the weather, the rupee; the phone scrolls them
 function slides() {
   const L = [];
   const f = films();
@@ -556,6 +556,10 @@ function slides() {
   if (top) L.push({ name: (top.svc || 'films').toLowerCase(), open: () => openTitle(top), html: '<div class="hcard" style="' + bg(top.backdrop) + '"><div class="words"><div class="k">' +
     (top.rank ? 'No. ' + top.rank + ' film on Netflix this week · UAE' : 'trending on your services') + '</div><div class="ti">' + esc(top.title) + '</div><div class="ln">' +
     esc([top.year, (top.genres || []).slice(0, 2).join(' · ')].filter(Boolean).join(' · ')) + '</div></div></div>' });
+  // the verse of the day, as on the TV: its own quotation marks kept, the app's round it only when it has none
+  const v = S.verse;
+  if (v && v.text) L.push({ name: 'verse', open: () => open('verse'), html: '<div class="hcard flat" style="--c:' + C.mauve + '"><div class="vmark">“</div><div class="words"><div class="k">verse of the day</div><div class="vq">' +
+    esc(/["“”]/.test(v.text) ? v.text : '“' + v.text + '”') + '</div><div class="ln">' + esc(v.ref + ' · ' + v.version) + '</div></div></div>' });
   const b = S.bayern, g = b && (b.live || b.next);
   if (g) L.push({ name: 'bayern', open: () => openGame(g), html: '<div class="hcard flat" style="--c:' + C.red + '"><div class="body"><div class="vsbig">' + crest(g.home.logo, '') +
     '<div class="sc">' + esc(g.state === 'pre' ? hm(g.start) : g.home.score + '–' + g.away.score) + '</div>' + crest(g.away.logo, '') + '</div></div><div class="words"><div class="k">' +
@@ -907,6 +911,26 @@ function drawStart() {
 }
 
 /* ---------------------------------------------------------------- page pieces */
+// YouTube Music on the TV, in its YouTube app (with the Premium it is signed in with): a song, an artist or a mood by
+// name, or one of the TV's places and playlists (asked of the TV once). The radio pauses as YouTube starts.
+let YTM = null;
+const YTM_GROUPS = [['yours', 'yours'], ['hits', 'playlists'], ['charts', 'top charts']];
+function ytmPage() {
+  return '<div class="row"><input id="ytmq" type="search" enterkeyhint="go" maxlength="100" placeholder="a song, an artist, a mood" autocomplete="off"><button class="go" id="ytmgo">' + ico('play') + '</button></div>' +
+    '<p class="sub" style="margin-top:8px">It plays on the TV in YouTube, with your Premium. The radio pauses.</p><div id="ytmlist">' + ytmList() + '</div>';
+}
+function ytmList() {
+  if (!YTM) return '<div class="skel" style="height:64px;margin-top:16px"></div><div class="skel" style="height:64px;margin-top:8px"></div>';
+  return YTM_GROUPS.map(([g, title]) => {
+    const x = YTM.filter((i) => i.group === g);
+    return x.length ? '<div class="sec">' + title + '</div>' + x.map((i) => '<div class="item tap" data-ytm="' + esc(i.id) + '">' +
+      (safeUrl(i.picture || '') ? '<img class="logo" style="object-fit:cover" src="' + esc(safeUrl(i.picture)) + '" alt="" loading="lazy">' : '<div style="width:48px;height:48px;flex:none;background:' + (/^#[0-9a-f]{6}$/i.test(i.color) ? i.color : C.red) + '"></div>') +
+      '<div class="grow"><div class="t">' + esc(i.title) + '</div><div class="s">' + esc(i.line) + '</div></div>' + ico('play') + '</div>').join('') : '';
+  }).join('') || none('Nothing from YouTube yet');
+}
+function wireYtm(panel) {
+  panel.querySelectorAll('[data-ytm]').forEach((b) => { press(b); b.onclick = () => act('ytm', q('list', b.dataset.ytm)); });
+}
 const TV = { timer: 'Timer', apps: 'Apps', weather: 'Weather', bayern: 'Bayern', cricket: 'Sports', money: 'Money', news: 'Reader', calendar: 'Calendar', ac: 'Ac', clocks: 'Clocks', verse: 'Bible', notes: 'Notifications', radio: 'Music', city: 'Weather' };
 const none = (t) => '<p class="sub" style="margin-top:14px">' + esc(t) + '</p>';
 const cell = (s, v) => '<div class="cell"><div class="s">' + s + '</div><div class="v">' + v + '</div></div>';
@@ -1314,7 +1338,8 @@ const PAGES = {
       '<div class="grow"><div class="t">' + esc(s.name) + '</div><div class="s">' + esc(s.line) + '</div></div>' + (r.on === s.id ? '<div class="r" style="color:var(--accent)">' + ico('music') + '</div>' : '') + '</div>';
     return [['on now', () => r.on ? '<div class="band" style="--c:' + C.orange + '"><div class="t-k">' + (r.playing ? 'on the TV now' : r.tuning ? 'tuning in' : 'paused') + '</div><div class="mid" style="margin-top:6px">' + esc(r.name) +
       '</div><div class="sub" style="color:#fff">' + esc(r.song) + '</div></div><div class="btns"><button class="btn primary" data-radio-do="toggle">' + ico(r.playing ? 'stop' : 'play') + (r.playing ? 'Pause' : 'Play') +
-      '</button><button class="btn" data-radio-do="stop">' + ico('power') + 'Off</button></div>' : none('The radio is off. Pick a station: it plays on the TV.')]]
+      '</button><button class="btn" data-radio-do="stop">' + ico('power') + 'Off</button></div>' : none('The radio is off. Pick a station: it plays on the TV.')],
+      ['youtube music', ytmPage]]
       .concat(r.rows.map((row) => [row.title.toLowerCase(), () => row.stations.map((s) => st(s, row.color)).join('')]));
   } },
   youtube: { name: 'youtube', items: () => [['latest', () => (S.videos || []).map((v) => '<div class="item tap" data-video="' + esc(v.id) + '"><img class="thumb" style="width:120px;height:68px" src="' + esc(v.pic) + '" alt="" loading="lazy"><div class="grow"><div class="t" style="font-size:16px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">' +
@@ -1556,6 +1581,19 @@ function wire(panel) {
   panel.querySelectorAll('[data-trailer]').forEach((b) => (b.onclick = () => act('youtube', q('url', 'https://www.youtube.com/watch?v=' + t.trailer))));
   panel.querySelectorAll('[data-radio]').forEach((b) => (b.onclick = async () => { await act('radio', q('id', b.dataset.radio)); setTimeout(load, 2500); }));
   panel.querySelectorAll('[data-radio-do]').forEach((b) => (b.onclick = async () => { await act('radio', q('do', b.dataset.radioDo), true); setTimeout(load, 1500); }));
+  const ytq = panel.querySelector('#ytmq');
+  if (ytq) {
+    const go = () => { const t = ytq.value.trim(); if (t) { ytq.blur(); act('ytm', q('q', t)); } };
+    panel.querySelector('#ytmgo').onclick = go;
+    ytq.onkeydown = (e) => { if (e.key === 'Enter') go(); };
+    if (!YTM) call('ytm', '').then((j) => {
+      if (!j || !Array.isArray(j.items)) return;
+      YTM = j.items.filter((i) => i && typeof i.id === 'string' && /^[A-Za-z0-9_-]{2,64}$/.test(i.id));
+      const l = panel.querySelector('#ytmlist');
+      if (l) { l.innerHTML = ytmList(); wireYtm(panel); }
+    }).catch(() => {});
+  }
+  wireYtm(panel);
   panel.querySelectorAll('[data-launch]').forEach((b) => (b.onclick = () => act('launch', q('pkg', b.dataset.launch))));
   panel.querySelectorAll('[data-timer]').forEach((b) => (b.onclick = async () => { await act('timer', b.dataset.timer); setTimeout(load, 800); }));
   panel.querySelectorAll('[data-video]').forEach((b) => (b.onclick = () => act('youtube', q('url', 'https://www.youtube.com/watch?v=' + b.dataset.video))));
