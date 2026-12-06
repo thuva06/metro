@@ -208,7 +208,7 @@ const Relay = (() => {
     }
     return json(await ask('tv', '/api/' + p, q, ms));
   };
-  R.photo = async (blob) => json(await ask('tv', '/api/photo', {}, 60000, b64(new Uint8Array(await blob.arrayBuffer()))));
+  R.photo = async (blob, keep) => json(await ask('tv', '/api/photo', keep ? { keep: '1' } : {}, 60000, b64(new Uint8Array(await blob.arrayBuffer()))));
   R.icon = (pkg) => {
     if (!icons.has(pkg)) icons.set(pkg, ask('tv', '/api/icon', { pkg }, 15000).then((r) => (isB64(r.x) ? 'data:image/png;base64,' + r.x : ''), () => { icons.delete(pkg); return ''; }));
     return icons.get(pkg);
@@ -557,7 +557,7 @@ function slides() {
   const f = films();
   const top = (f.netflix || [])[0] || (f.trending || [])[0];
   if (top) L.push({ name: (top.svc || 'films').toLowerCase(), open: () => openTitle(top), html: '<div class="hcard" style="' + bg(top.backdrop) + '"><div class="words"><div class="k">' +
-    (top.rank ? 'No. ' + top.rank + ' film on Netflix this week · UAE' : 'trending on your services') + '</div><div class="ti">' + esc(top.title) + '</div><div class="ln">' +
+    (top.rank ? 'No. ' + top.rank + ' film on Netflix · UAE' + (f.netflixWeek ? ', ' + esc(f.netflixWeek) : '') : 'trending on your services') + '</div><div class="ti">' + esc(top.title) + '</div><div class="ln">' +
     esc([top.year, (top.genres || []).slice(0, 2).join(' · ')].filter(Boolean).join(' · ')) + '</div></div></div>' });
   // the verse of the day, as on the TV: its own quotation marks kept, the app's round it only when it has none
   const v = S.verse;
@@ -767,9 +767,11 @@ function tiles() {
   // the cricket page: every match, the ones being played first (the hero's cricket card opens the live one at once)
   T.push({ id: 'cricket', size: 'm', c: C.steel, label: 'Cricket', faces: cf.length ? cf : wait('trophy', 'no matches right now') });
   const now = new Date(S.now);
-  const ev = (S.calendar || [])[0];
-  T.push({ id: 'calendar', size: 'm', c: C.navy, label: 'Calendar', faces: ['<div class="t-big" style="font-size:66px">' + now.toLocaleDateString('en-GB', { day: 'numeric', ...TZ }) +
+  const ev = (S.calendar || [])[0], due = (S.dates || [])[0];
+  T.push({ id: due ? 'dates' : 'calendar', size: 'm', c: C.navy, label: 'Calendar', faces: ['<div class="t-big" style="font-size:66px">' + now.toLocaleDateString('en-GB', { day: 'numeric', ...TZ }) +
     '</div><div class="t-mid" style="font-size:24px">' + now.toLocaleDateString('en-GB', { weekday: 'long', ...TZ }).toLowerCase() + '</div>']
+    .concat(due ? ['<div class="t-k">' + esc(DKIND[due.kind] ? DKIND[due.kind][0] : 'reminder') + '</div><div class="t-head" style="margin-top:6px">' + esc(due.title) +
+      '</div><div class="t-big" style="font-size:44px;margin-top:auto">' + (due.days === 0 ? 'today' : esc(due.days) + '<span class="t-line t-soft" style="font-size:18px"> ' + (due.days === 1 ? 'day to go' : 'days to go') + '</span>') + '</div>'] : [])
     .concat(ev ? ['<div class="t-k">next</div><div class="t-head" style="margin-top:6px">' + esc(ev.name) + '</div><div class="t-line t-soft" style="margin-top:4px">' + esc(ev.when) + '</div>'] : []) });
   const f = films(), fl = (f.trending || []).slice(0, 5);
   if (!fl.length) T.push({ id: 'films', at: 'trending', size: 'w', c: C.graphite, label: 'Films and series', faces: wait('film', 'Netflix, Prime Video and Shahid') });
@@ -907,7 +909,7 @@ function drawStart() {
     '<div class="head"><b>today</b><span>' + esc(w ? w.temp + '° and ' + w.condition.toLowerCase() + ' in ' + w.city : '') + '</span></div><section id="tiles" class="tiles">' +
     tileHtml(T) + '</section><div class="allsect" id="allsect">all sections ' + ico('back') + '</div>' +
     filmRow('trending', 'Netflix · Prime Video · Shahid', f.trending, 'wide', 'trending') +
-    filmRow('netflix top 10', 'films in the UAE this week', f.netflix, 'ranked', 'netflix') +
+    filmRow('netflix top 10', 'films in the UAE' + (f.netflixWeek ? ' · ' + f.netflixWeek : ' · weekly'), f.netflix, 'ranked', 'netflix') +
     filmRow('prime top 10', 'films in the UAE', f.prime, 'ranked', 'prime video') +
     filmRow('new on your services', 'just added in the UAE', f.fresh, 'wide', 'new') +
     filmRow('netflix series', 'top 10 this week', f.netflixShows, 'ranked', 'series') +
@@ -981,7 +983,7 @@ function cricketNow() {
 }
 // every section, with its panels to go straight to: nothing is more than two taps from Start
 const SECTIONS = [['weather', 'sun'], ['cricket', 'trophy'], ['bayern', 'trophy'], ['films', 'film'], ['radio', 'radio'], ['youtube', 'yt'], ['news', 'globe'],
-  ['money', 'coins'], ['verse', 'book'], ['calendar', 'cal'], ['clocks', 'clock'], ['timer', 'clock'], ['ac', 'power'], ['remote', 'pad'], ['photos', 'image'],
+  ['money', 'coins'], ['verse', 'book'], ['calendar', 'cal'], ['dates', 'bell'], ['clocks', 'clock'], ['timer', 'clock'], ['ac', 'power'], ['remote', 'pad'], ['photos', 'image'],
   ['apps', 'grid'], ['notes', 'bell'], ['search', 'search'], ['settings', 'gear']];
 function allSections() {
   return SECTIONS.filter(([id]) => PAGES[id]).map(([id, icon]) => {
@@ -1428,6 +1430,10 @@ const PAGES = {
       +e.date.slice(8) + '</div><div class="s">' + new Date(e.date + 'T12:00:00').toLocaleDateString('en-GB', { month: 'short' }).toLowerCase() + '</div></div><div class="grow"><div class="t">' + esc(e.name) + '</div><div class="s">' +
       esc(e.when) + (e.start ? ' · ' + hm(e.start) : '') + (e.detail ? ' · ' + esc(e.detail) : '') + '</div></div></div>').join('') || none('Nothing in the next six weeks')],
   ] },
+  dates: { name: 'dates', items: () => [
+    ['coming up', () => '<div id="dlist"><div class="sub">asking the TV…</div></div>'],
+    ['add', datesForm],
+  ] },
   clocks: { name: 'clocks', items: () => [['world', () => (S.clocks || []).map((x) => '<div class="item"><div class="grow"><div class="t">' + esc(x.city) + '</div><div class="s">' + esc(x.day) +
     (x.city === 'Colombo' || x.city === 'Mumbai' ? ' · ' + (x.awake ? 'awake: a good time to call' : 'asleep') : '') + '</div></div><div class="r" style="font-weight:300;font-size:44px">' + x.time + '</div></div>').join('')]] },
   verse: { name: 'verse', items: () => [['today', () => S.verse ? '<div class="verse">“' + esc(S.verse.text) + '”</div><div class="sub" style="margin-top:12px">' + esc(S.verse.ref) + ' · ' + esc(S.verse.version) + '</div>' : none('No verse yet')]] },
@@ -1495,6 +1501,7 @@ const PAGES = {
       '<div class="sec">start one</div><div class="grid3">' + [1, 5, 10, 15, 20, 30, 45, 60, 90].map((m) => '<div class="tilebtn" style="--c:' + C.amber + ';min-height:74px" data-timer="min=' + m + '"><div class="mid" style="font-size:28px">' + m + '</div><div class="s">min</div></div>').join('') + '</div>'; }]] },
   photos: { name: 'photos', items: () => [['send', () => '<div class="tilebtn" style="--c:' + C.magenta + ';min-height:190px;margin-top:4px" id="pick">' + ico('image') +
     '<div><div class="mid">choose photos</div><div class="s">they show full screen on the TV; Left and Right there go through them</div></div></div>' +
+    '<div class="toggle" id="keep" data-on="' + (keepOn() ? 1 : 0) + '"><div><div class="t">also on the screensaver</div><div class="s">they take turns with the photos of Dubai</div></div><div class="switch' + (keepOn() ? ' on' : '') + '"></div></div>' +
     '<input type="file" id="files" accept="image/*" multiple hidden><div id="sendlog" class="sub" style="margin-top:14px"></div>']] },
   ac: { name: 'air con', items: () => [
     ['press', () => '<div class="tilebtn" style="--c:' + C.steel + ';min-height:190px;margin-top:4px" data-act="ac">' + ico('power') + '<div><div class="mid">press</div><div class="s">' +
@@ -1741,6 +1748,8 @@ function wire(panel) {
     });
   }
   if (panel.querySelector('#sched')) schedules();
+  if (panel.querySelector('#dlist')) datesList();
+  if (panel.querySelector('#dadd')) datesWire(panel);
   convWire(panel);
   const find = panel.querySelector('#find');
   if (find) {
@@ -1773,21 +1782,25 @@ function wire(panel) {
   if (pick) {
     const files = panel.querySelector('#files');
     pick.onclick = () => files.click();
+    const keepEl = panel.querySelector('#keep');
+    if (keepEl) keepEl.onclick = () => { const on = keepEl.dataset.on !== '1'; keepEl.dataset.on = on ? '1' : '0'; keepEl.querySelector('.switch').classList.toggle('on', on); try { localStorage.setItem('metro-keep', on ? '1' : '0'); } catch (e) { } };
     files.onchange = async () => {
       const all = [...files.files], log = panel.querySelector('#sendlog');
       for (let i = 0; i < all.length; i++) {
         log.textContent = 'sending ' + (i + 1) + ' of ' + all.length + '…';
         try {
           const blob = await shrink(all[i], AWAY ? 1600 : 2048);
-          const j = AWAY ? await Relay.photo(blob) : clean(await (await fetch('/api/photo?' + auth(), { method: 'POST', body: blob })).json());
+          const j = AWAY ? await Relay.photo(blob, keepOn()) : clean(await (await fetch('/api/photo?' + auth() + (keepOn() ? '&keep=1' : ''), { method: 'POST', body: blob })).json());
           if (!j.ok) { log.textContent = j.line || "The TV didn't take it"; return; }
         } catch (e) { log.textContent = "That photo couldn't be sent"; return; }
       }
-      log.textContent = all.length === 1 ? 'On the TV' : all.length + ' photos on the TV: Left and Right go through them';
+      log.textContent = (all.length === 1 ? 'On the TV' : all.length + ' photos on the TV: Left and Right go through them') + (keepOn() ? ', and on the screensaver' : '');
       files.value = '';
     };
   }
 }
+// photos sent "also on the screensaver" (the switch on the photos page; on unless turned off)
+function keepOn() { try { return localStorage.getItem('metro-keep') !== '0'; } catch (e) { return true; } }
 // a photo at the TV's size (its longest side 2048), as a JPEG: the phone turns it the right way up as it draws it
 function shrink(file, most) {
   return new Promise((ok, no) => {
@@ -1806,6 +1819,66 @@ function shrink(file, most) {
 }
 let keyBusy = Promise.resolve();
 function key(k) { if (AWAY) act('key', q('k', k), true); else keyBusy = keyBusy.then(() => act('key', q('k', k), true)); }
+
+/* ---------------------------------------------------------------- your dates */
+// kind: its word, its colour, how the TV reminds you, and how it comes round by itself
+const DKIND = {
+  Birthday: ['birthday', '#f472d0', 'The TV says it the day before and on the day.', 'Yearly'],
+  Anniversary: ['anniversary', '#d80073', 'The TV says it three days before and on the day.', 'Yearly'],
+  Renewal: ['renewal', '#fa6800', 'A visa, an Emirates ID, a passport, the car: the TV says it a month, a week and a day before.', 'Once'],
+  Bill: ['bill', '#0050ef', 'The TV says it three days before and on the day.', 'Monthly'],
+  Other: ['reminder', '#00aba9', 'The TV says it the day before and on the day.', 'Once'],
+};
+let DATES = [];
+async function datesList(j) {
+  j = j || await act('dates', '', true);
+  const box = $('#dlist');
+  if (!box) return;
+  if (!j || !j.ok) { box.innerHTML = none((j && j.line) || "The TV didn't answer"); return; }
+  DATES = Array.isArray(j.dates) ? j.dates : [];
+  const day = (d) => new Date((d.next || d.day) + 'T12:00:00');
+  box.innerHTML = DATES.length ? DATES.map((d, i) => { const k = DKIND[d.kind] || DKIND.Other, at = day(d);
+    return '<div class="item dateit" style="--dc:' + k[1] + '"><div class="dday"><div class="ddn">' + at.getDate() + '</div><div class="s">' + at.toLocaleDateString('en-GB', { month: 'short' }).toLowerCase() +
+      '</div></div><div class="grow"><div class="t">' + esc(d.title) + '</div><div class="s">' + esc([d.words || 'gone by', d.about || k[0]].join(' · ')) +
+      '</div></div><button class="btn" data-drm="' + i + '">remove</button></div>'; }).join('')
+    : none('No dates yet: add birthdays, renewals and bills in “add”, and the TV reminds you in time');
+  box.querySelectorAll('[data-drm]').forEach((b) => (b.onclick = async () => {
+    const d = DATES[+b.dataset.drm];
+    if (!d) return;
+    // a second tap to be sure: nothing asks twice elsewhere, but a date gone is a reminder missed
+    if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'sure?'; b.classList.add('warn'); return; }
+    datesList(await act('dates', q('do', 'delete') + '&' + q('id', d.id), true));
+  }));
+}
+function datesForm() {
+  return '<div class="sec">what</div><div class="row"><input id="dtitle" maxlength="60" placeholder="Amma’s birthday, Emirates ID, rent" autocomplete="off"></div>' +
+    '<div class="sec">kind</div><div class="dkinds">' + Object.keys(DKIND).map((k, j) => '<button class="dkind' + (j === 0 ? ' on' : '') + '" style="--dc:' + DKIND[k][1] + '" data-dkind="' + k + '">' + DKIND[k][0] + '</button>').join('') + '</div>' +
+    '<div class="sec">date</div><div class="row"><input id="dday" type="date"></div>' +
+    '<div class="sec">comes round</div><div class="row"><select id="drep"><option value="Yearly">every year</option><option value="Monthly">every month</option><option value="Once">once</option></select></div>' +
+    '<p class="sub" id="dhow" style="margin-top:12px"></p><div class="row" style="margin-top:14px"><button class="go wide" id="dadd">add</button></div>';
+}
+function datesWire(panel) {
+  let kind = 'Birthday';
+  const rep = panel.querySelector('#drep'), how = panel.querySelector('#dhow');
+  const say = () => { how.textContent = DKIND[kind][2]; };
+  panel.querySelectorAll('[data-dkind]').forEach((b) => (b.onclick = () => {
+    kind = b.dataset.dkind;
+    panel.querySelectorAll('[data-dkind]').forEach((x) => x.classList.toggle('on', x === b));
+    rep.value = DKIND[kind][3]; say();
+  }));
+  say();
+  panel.querySelector('#dadd').onclick = async () => {
+    const title = panel.querySelector('#dtitle').value.trim(), day = panel.querySelector('#dday').value;
+    if (!title) return toast('Give it a name');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return toast('Pick the date');
+    const j = await act('dates', [q('do', 'add'), q('title', title), q('kind', kind), q('day', day), q('repeat', rep.value)].join('&'), true);
+    if (!j) return;
+    if (!j.ok) return toast(j.line || "The TV didn't take it");
+    toast('Added: the TV will remind you');
+    panel.querySelector('#dtitle').value = '';
+    open('dates', 'coming up');
+  };
+}
 
 /* ---------------------------------------------------------------- the AC's schedules */
 let items = [];
@@ -2322,7 +2395,8 @@ function refreshNow() {
 const PAGE_WORDS = {
   weather: 'weather forecast rain temperature hot humidity uv sunrise sunset', bayern: 'bayern football soccer bundesliga champions league germany table scorers',
   all: 'all sections everything pages menu list', cricket: 'cricket sri lanka india scores test odi t20 rankings scorecard', money: 'money rupee rupees lkr inr gold fuel petrol exchange rate convert dirham aed',
-  news: 'news headlines stories', calendar: 'calendar holidays events dates month', clocks: 'clocks time world zones', verse: 'verse bible scripture',
+  news: 'news headlines stories', calendar: 'calendar holidays events month',
+  dates: 'dates birthday birthdays anniversary renewal visa emirates id passport mulkiya registration insurance licence bill bills rent reminder reminders', clocks: 'clocks time world zones', verse: 'verse bible scripture',
   notes: 'notifications', films: 'films movies series shows netflix prime shahid top 10', radio: 'radio stations music listen', youtube: 'youtube videos',
   settings: 'settings accent colour color night alerts anywhere pair key', remote: 'remote keys inputs hdmi type power on off volume mute', apps: 'apps launch',
   timer: 'timer countdown minutes', photos: 'photos pictures images send', ac: 'air con ac aircon cool schedules press',
