@@ -1,7 +1,7 @@
 // Metro on the phone. Everything comes from the TV (/api/state, every 30 s while open; kept on the phone, so it opens
 // at once and still shows the last of it while the TV is off); the remote and the actions go back to the TV.
-// Windows Phone 8.1 as Metro looks on the TV: the aura, a hero with a pivot, live tiles that flip one at a time, rows
-// of films, the turnstile between Start and a page, a pivot on every page (scrolled by the phone itself), the app bar.
+// An Android app as a Pixel draws one: cards on Home in the order you like, a large title that folds into the bar as a
+// page scrolls, chips for a page's parts, a navigation bar, light and dark, in the colour the TV wears.
 'use strict';
 const $ = (s) => document.querySelector(s);
 let code = localStorage.getItem('metro-code') || '';
@@ -11,7 +11,6 @@ let S = null;           // what the TV knows
 let seen = 0;           // when the TV last answered
 let page = null;        // the page open: { id, at, show }
 const stack = [];       // the pages under it
-const tileAt = {};      // each tile's face on show
 
 /* ---------------------------------------------------------------- talking to the TV */
 async function call(p, a, ms) {
@@ -213,27 +212,6 @@ const Relay = (() => {
     if (!icons.has(pkg)) icons.set(pkg, ask('tv', '/api/icon', { pkg }, 15000).then((r) => (isB64(r.x) ? 'data:image/png;base64,' + r.x : ''), () => { icons.delete(pkg); return ''; }));
     return icons.get(pkg);
   };
-  // Segoe, as on the TV: it isn't on the public page (it's Microsoft's), so the TV sends it, sealed, once; then it's kept
-  R.fonts = async () => {
-    let box = null;
-    try { box = await caches.open('metro-fonts'); } catch (e) { }
-    await Promise.all([['light', 300], ['semilight', 350], ['regular', 400], ['semibold', 600]].map(async ([n, w]) => {
-      try {
-        let bytes = null;
-        const hit = box && await box.match('/font/' + n);
-        if (hit) bytes = await hit.arrayBuffer();
-        else {
-          const r = await ask('tv', '/font/' + n + '.ttf', {}, 30000);
-          if (!isB64(r.x)) return;
-          bytes = unb64(r.x.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')).buffer;
-          if (box) await box.put('/font/' + n, new Response(bytes, { headers: { 'Content-Type': 'font/ttf' } }));
-        }
-        const f = new FontFace('Segoe', bytes, { weight: String(w) });
-        await f.load();
-        document.fonts.add(f);
-      } catch (e) { }
-    }));
-  };
   // back from the background: a link quiet for over 30 s may be gone without a word, so it is made again
   R.wake = () => {
     if (!key) return;
@@ -306,15 +284,44 @@ async function load() {
     try { localStorage.setItem('metro-state', JSON.stringify(j)); localStorage.setItem('metro-seen', String(seen)); } catch (e) { }
     fine();
     applyAccent();
+    drawNow();
     if (same) return;
-    if (page) { if (!['remote', 'title', 'photos', 'films', 'settings', 'money', 'timer', 'apps'].includes(page.id) && pivot) pivot.panels().forEach((_, i) => redrawPanel(i)); }
+    if (page) { if (!STILL.includes(page.id) && pivot) pivot.panels().forEach((_, i) => redrawPanel(i)); }
     else drawStart();
   } catch (e) { trouble(); if (fails === 1) setTimeout(load, 2500); if (!S) $('#startBody').innerHTML = '<p class="sub" style="margin-top:40px">' + (AWAY ? 'The TV didn\'t answer through the relay, and nothing is kept from it yet. Is it on?' : 'The TV didn\'t answer. Is it on, and this phone on the home Wi-Fi?') + '</p>'; }
 }
 // what a redraw depends on (not the clock, which ticks on its own)
+// pages with something being typed, dragged or picked: never drawn again under the finger
+const STILL = ['remote', 'title', 'photos', 'films', 'settings', 'money', 'timer', 'apps', 'night', 'tvnotes', 'style', 'usage', 'arrange', 'search', 'dates'];
 let lastSig = '';
 function sigOf(j) { const c = Object.assign({}, j); delete c.now; delete c.clocks; delete c.timer; delete c.net; return JSON.stringify(c); }
-const applyAccent = () => document.documentElement.style.setProperty('--accent', (S && S.accent) || '#1ba1e2');
+/* ---------------------------------------------------------------- the look: light or dark, in the TV's colour */
+// Automatic follows the phone. The colour is the one the TV wears (its wallpaper's, or the one picked): only its hue
+// and strength are taken, and every tone of the page is made from them (app.css).
+const store = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) { } };
+const keptIn = (k) => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
+const nightMq = matchMedia('(prefers-color-scheme: dark)');
+const themeOf = () => keptIn('metro-theme') || 'auto';
+function hueOf(hex) {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.substr(i, 2), 16) / 255), hi = Math.max(r, g, b), lo = Math.min(r, g, b), d = hi - lo, l = (hi + lo) / 2;
+  if (!d) return [0, 0];
+  const h = hi === r ? ((g - b) / d + 6) % 6 : hi === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [Math.round(h * 60), d / (1 - Math.abs(2 * l - 1))];
+}
+function applyTheme() {
+  const t = themeOf(), dark = t === 'dark' || (t === 'auto' && nightMq.matches), el = document.documentElement;
+  el.dataset.theme = dark ? 'dark' : 'light';
+  const st = S && S.style, c = st && (st.colours || []).find((x) => x.name === st.on);
+  const [h, s] = c && /^#[0-9a-f]{6}$/i.test(c.a) ? hueOf(c.a) : [217, 1];
+  el.style.setProperty('--h', h);
+  el.style.setProperty('--k', s < .12 ? .08 : 1);
+  const m = document.querySelector('meta[name=theme-color]');
+  if (m) m.content = getComputedStyle(el).getPropertyValue('--ink-said').trim() || (dark ? '#101115' : '#eef0f8');
+}
+const applyAccent = applyTheme;
+if (nightMq.addEventListener) nightMq.addEventListener('change', applyTheme);
+applyTheme();
+const cap = (s) => String(s == null ? '' : s).replace(/^\s*[a-z]/, (c) => c.toUpperCase()).replace(/\b(uae|tv|ac|ipl|odi|bbc|espn)\b/gi, (c) => c.toUpperCase()).replace(/\byoutube\b( music)?/gi, (c, m) => 'YouTube' + (m ? ' Music' : ''));
 function gate() {
   if (AWAY) return pairGate();
   $('#gate').hidden = false; call('hello').catch(() => {}); setTimeout(() => $('#code').focus(), 300);
@@ -329,10 +336,10 @@ $('#codego').onclick = async () => {
 function pairGate() {
   const g = $('#gate');
   g.hidden = false;
-  g.innerHTML = '<div class="kicker">METRO · ANYWHERE</div><h1 class="h1">pair</h1><p class="dim">At home, open Metro from the TV (on the Wi-Fi), then settings › anywhere › ' +
-    'use Metro anywhere. It opens this page already paired, and copies the key: if this app asks, paste it here.</p>' +
-    '<div class="row"><input id="key" placeholder="the key" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><button class="go" id="keygo">OK</button></div>' +
-    (navigator.clipboard && navigator.clipboard.readText ? '<button class="btn" id="paste" style="margin-top:18px">' + ico('copy') + 'paste the key</button>' : '');
+  g.innerHTML = '<h1 class="h1">Pair this phone</h1><p class="dim">At home, on the Wi-Fi, open Metro from the TV, then Settings › Anywhere › ' +
+    'Use Metro anywhere. It opens this page paired, and copies the key: if this page asks, paste it here.</p>' +
+    '<div class="row"><input id="key" placeholder="The key" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><button class="go" id="keygo">OK</button></div>' +
+    (navigator.clipboard && navigator.clipboard.readText ? '<button class="btn" id="paste" style="margin-top:18px">' + ico('copy') + 'Paste the key</button>' : '');
   const go = async (k) => {
     if (!Relay.take(k)) return toast("That isn't Metro's key");
     g.hidden = true;
@@ -448,6 +455,12 @@ function press(el) {
 
 /* ---------------------------------------------------------------- glyphs (Lucide, ISC) */
 const I = {
+  pause: '<path d="M8 5v14M16 5v14"/>', info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>', heart: '<path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7z"/>',
+  grip: '<path d="M4 9h16M4 15h16"/>', eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/>', eyeoff: '<path d="M9.9 4.2A9 9 0 0 1 12 4c7 0 10 8 10 8a13 13 0 0 1-1.7 2.7M6.6 6.6A13.5 13.5 0 0 0 2 12s3 8 10 8a9.7 9.7 0 0 0 5.4-1.6M2 2l20 20M9.9 9.9a3 3 0 1 0 4.2 4.2"/>',
+  coffee: '<path d="M10 2v2M14 2v2M6 2v2M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1"/>', palette: '<path d="M12 22a10 10 0 1 1 10-10c0 2.8-2.2 4-4 4h-2.5a2 2 0 0 0-1.5 3.3 1.7 1.7 0 0 1-1.3 2.7z"/><path d="M13.5 6.5h.01M17.5 10.5h.01M8.5 7.5h.01M6.5 12.5h.01"/>', chart: '<path d="M4 20V10M12 20V4M20 20v-7"/>',
+  note: '<path d="M16 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8z"/><path d="M15 3v6h6"/>', waves: '<path d="M2 6c.6.500 1.2 1 2.5 1C7 7 7 5 9.5 5s2.5 2 5 2 2.5-2 5-2c1.3 0 1.9.500 2.5 1M2 12c.6.500 1.2 1 2.5 1 2.5 0 2.5-2 5-2s2.5 2 5 2 2.5-2 5-2c1.3 0 1.9.500 2.5 1M2 18c.6.500 1.2 1 2.5 1 2.5 0 2.5-2 5-2s2.5 2 5 2 2.5-2 5-2c1.3 0 1.9.500 2.5 1"/>',
+  flame: '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.4-.5-2-1-3-1.1-2.1-.2-4 2-6 .5 2.5 2 4.9 4 6.5s3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.2.400-2.3 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>', wind: '<path d="M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2M9.6 4.6A2 2 0 1 1 11 8H2M12.6 19.4A2 2 0 1 0 14 16H2"/>',
+  fan: '<path d="M10.8 16.4a6.1 6.1 0 0 1-8.6-7.2A7 7 0 0 1 9.2 13 6.1 6.1 0 0 1 16.5 2.2 7 7 0 0 1 13 9.2a6.1 6.1 0 0 1 8.7 7.3A7 7 0 0 1 14.8 13a6.1 6.1 0 0 1-7.3 8.7 7 7 0 0 1 3.3-5.3z"/><path d="M12 12h.01"/>',
   list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
   book: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/>',
   cal: '<rect x="3" y="4" width="18" height="18"/><path d="M16 2v4M8 2v4M3 10h18"/>',
@@ -522,23 +535,24 @@ function greeting() {
   return h < 5 ? 'good night' : h < 12 ? 'good morning' : h < 17 ? 'good afternoon' : h < 22 ? 'good evening' : 'good night';
 }
 function drawStatus() {
-  const w = S && S.weather, tv = S && S.tv;
-  // the TV at a glance: lit when it is off (a tap turns it on), quiet when on (a tap opens the remote)
+  const tv = S && S.tv;
+  // lit when the TV is off: a tap turns it on
   const off = tv && tv.on === false;
-  $('#status').innerHTML = '<button class="tvst" data-search aria-label="Search">' + ico('search') + '</button>' + (tv ? '<button class="tvst' + (off ? ' off' : '') + '" ' + (off ? 'data-power="on"' : 'data-tvremote') + ' aria-label="' + (off ? 'Turn the TV on' : 'The remote') + '">' +
-    ico('tv') + (off ? '<span>off</span>' : '') + '</button>' : '') + (w ? ico(skyIcon(w.sky, w.day)) + '<span>' + w.temp + '°</span>' : '') + '<span class="t">' + hm(Date.now()) + '</span>';
+  $('#status').innerHTML = (off ? '<button class="ib lit" data-power="on" aria-label="Turn the TV on">' + ico('power') + '</button>' : '') + '<button class="ib" data-settings aria-label="Settings">' + ico('gear') + '</button>';
+  $('.brand').textContent = cap(greeting());
 }
 // the TV's power row, on the remote: whether it is on and what it shows, and the key that turns it on or off
 function tvPower() {
   const tv = (S && S.tv) || {}, on = tv.on !== false, p = S && S.playing;
-  const what = on ? (p ? p.title + ' · ' + p.app : tv.away ? 'on another input' : tv.metro ? 'Metro on the screen' : '') : 'the Streamer wakes it';
-  return '<div class="tvpow' + (on ? '' : ' off') + '">' + ico(p && on ? 'music' : 'tv') + '<div class="grow"><div class="t">' + (on ? 'the TV is on' : 'the TV is off') + '</div>' +
-    (what ? '<div class="s">' + esc(what) + '</div>' : '') + '</div><button class="pw' + (on ? '' : ' go') + '" data-power="' + (on ? 'off' : 'on') + '">' + ico('power') + (on ? 'off' : 'turn on') + '</button></div>';
+  const what = on ? (p ? p.title + ' · ' + p.app : tv.away ? 'On another input' : tv.metro ? 'Metro on the screen' : '') : 'The Streamer wakes it';
+  return '<div class="tvpow' + (on ? '' : ' off') + '">' + ico(p && on ? 'music' : 'tv') + '<div class="grow"><div class="t">' + (on ? 'TV is on' : 'TV is off') + '</div>' +
+    (what ? '<div class="s">' + esc(what) + '</div>' : '') + '</div><button class="pw' + (on ? '' : ' go') + '" data-power="' + (on ? 'off' : 'on') + '">' + ico('power') + (on ? 'Turn off' : 'Turn on') + '</button></div>';
 }
 // the power key, wherever it shows; the state changes at once here, and the TV confirms it within seconds
 document.addEventListener('click', async (e) => {
   if (e.target.closest('[data-tvremote]')) return open('remote', 0);
   if (e.target.closest('[data-search]')) return open('search', 0);
+  if (e.target.closest('[data-settings]')) return open('settings', 0);
   const b = e.target.closest('[data-power]');
   if (!b || b.classList.contains('busy')) return;
   const on = b.dataset.power === 'on';
@@ -579,18 +593,18 @@ function slides() {
     esc(w.condition.toLowerCase()) + '</div><div class="ln">' + w.high + '° / ' + w.low + '° · humidity ' + w.humidity + '%</div></div></div>' });
   const m = S.money;
   if (m) L.push({ name: 'rupees', open: () => open('money'), html: '<div class="hcard flat" style="--c:' + C.teal + '"><div class="body" style="flex-direction:column;align-items:flex-start;justify-content:center">' +
-    '<div class="sub" style="color:#fff">AED 1,000 in Sri Lanka</div><div class="big" style="font-size:64px">' + n0(m.lkr * 1000) + '</div><div class="sub" style="color:#fff;margin-top:8px">in India ' +
+    '<div class="sub">AED 1,000 in Sri Lanka</div><div class="big" style="font-size:64px">' + n0(m.lkr * 1000) + '</div><div class="sub" style="margin-top:8px">in India ' +
     n0(m.inr * 1000) + '</div></div><div class="words"><div class="k">rupees</div>' + (m.gold ? '<div class="ln">gold 22K · AED ' + n2(m.gold.k22) + ' a gram</div>' : '') + '</div></div>' });
   return L;
 }
-/* ---------------------------------------------------------------- Windows Phone's pivot */
-// Items side by side on a track the finger moves, round and round. The page still scrolls up and down by itself
-// (touch-action: pan-y), so only a sideways drag is the pivot's: the track follows the finger, the names over it
-// follow the track, and on release it glides on to the next item (or back) on Windows Phone's curve.
-const GLIDE = 'transform .46s cubic-bezier(.1,.9,.2,1)';
+/* ---------------------------------------------------------------- the pager */
+// Items side by side on a track the finger moves. The page still scrolls up and down by itself (touch-action: pan-y), so
+// only a sideways drag is the pager's: the track follows the finger and settles on Material's curve. Home's highlights go
+// round; a page's parts stop at both ends and give a little there.
+const GLIDE = 'transform .42s cubic-bezier(.2,0,0,1)';
 class Pivot {
   constructor(box, html, o) {
-    this.box = box; this.n = html.length; this.loop = this.n > 1; this.o = o || {};
+    this.box = box; this.n = html.length; this.o = o || {}; this.loop = this.n > 1 && !this.o.ends;
     const copy = (h) => '<section class="panel copy" aria-hidden="true">' + h.replace(/ id="/g, ' data-cid="') + '</section>';
     box.innerHTML = '<div class="track">' + (this.loop ? copy(html[this.n - 1]) : '') + html.map((h) => '<section class="panel">' + h + '</section>').join('') + (this.loop ? copy(html[0]) : '') + '</div>';
     this.track = box.firstChild;
@@ -612,7 +626,7 @@ class Pivot {
     if (this.o.onMove) this.o.onMove(p - (this.loop ? 1 : 0), glide);
   }
   down(e) {
-    if (this.n < 2 || (e.pointerType === 'mouse' && e.button) || e.target.closest('input,select,textarea,.pad,.keys,.touch,.row-x')) return;
+    if (this.n < 2 || (e.pointerType === 'mouse' && e.button) || e.target.closest('input,select,textarea,.pad,.keys,.touch,.row-x,.deck,[data-grip]')) return;
     this.settle();
     this.s = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId }; this.mode = null;
   }
@@ -660,7 +674,7 @@ class Pivot {
       if (this.loop && this.pos === 0) { this.pos = this.n; this.draw(this.pos, false); }
       else if (this.loop && this.pos === this.n + 1) { this.pos = 1; this.draw(this.pos, false); }
       if (at !== this.at) { this.at = at; if (this.o.onChange) this.o.onChange(at); }
-    }, 470);
+    }, 430);
   }
   // to item i: from where the pivot is going (not where it was), the short way round when that is one step over the
   // end (there is one copy at each end), else straight along
@@ -675,17 +689,16 @@ class Pivot {
 }
 addEventListener('resize', () => document.querySelectorAll('.pv').forEach((b) => b.pv && b.pv.draw(b.pv.pos, false)));
 
-// a line of names over a pivot: three times over, so it runs on round the ends; the current one white
-function strip(el, list, loop) {
-  el.innerHTML = (loop ? [0, 1, 2] : [0]).map(() => list.map((t, i) => '<span data-at="' + i + '">' + esc(t) + '</span>').join('')).join('');
+// a page's parts, as chips
+function strip(el, list) {
+  el.innerHTML = list.length > 1 ? list.map((t, i) => '<span data-at="' + i + '">' + esc(cap(t)) + '</span>').join('') : '';
   return [...el.querySelectorAll('span')];
 }
-function stripMove(el, spans, n, loop, f, glide) {
-  if (!spans.length) return;
-  const g = f + (loop ? n : 0), a = Math.floor(g), k = g - a;
-  const A = spans[Math.max(0, Math.min(spans.length - 1, a))], B = spans[Math.max(0, Math.min(spans.length - 1, a + 1))];
-  el.style.transition = glide ? GLIDE : 'none';
-  el.style.transform = 'translate3d(' + (-(A.offsetLeft + (B.offsetLeft - A.offsetLeft) * k)) + 'px,0,0)';
+function stripMove(el, spans, f) {
+  const s = spans[Math.max(0, Math.min(spans.length - 1, Math.round(f)))], box = el.parentElement;
+  if (!s) return;
+  const x = Math.max(0, Math.min(s.offsetLeft - (box.clientWidth - s.offsetWidth) / 2, el.scrollWidth - box.clientWidth + 16));
+  el.style.transform = 'translate3d(' + (-x) + 'px,0,0)';
 }
 function stripOn(spans, n, loop, at) { spans.forEach((s, j) => s.classList.toggle('on', loop ? j % n === at : j === at)); }
 
@@ -697,16 +710,15 @@ function drawHero() {
   if (!el) return;
   if (!heroL.length) { el.innerHTML = ''; return; }
   const n = heroL.length;
-  el.innerHTML = '<div class="hpivot"><div class="hstrip" id="hstrip"></div></div><div class="pv hpv" id="hpv"></div>';
-  heroSpans = strip($('#hstrip'), heroL.map((x) => x.name), n > 1);
+  el.innerHTML = '<div class="pv hpv" id="hpv"></div><div class="hdots" id="hstrip">' + (n > 1 ? heroL.map((x, i) => '<span data-at="' + i + '" aria-label="' + esc(x.name) + '"></span>').join('') : '') + '</div>';
+  heroSpans = [...document.querySelectorAll('#hstrip span')];
   heroAt = Math.min(heroAt, n - 1);
   heroPv = new Pivot($('#hpv'), heroL.map((x) => x.html), {
     at: heroAt,
-    onMove: (f, glide) => stripMove($('#hstrip'), heroSpans, n, n > 1, f, glide),
-    onAt: (i) => { heroAt = i; stripOn(heroSpans, n, n > 1, i); heroTime(); },
+    onAt: (i) => { heroAt = i; stripOn(heroSpans, n, false, i); heroTime(); },
     onGrab: () => { heroGrab = Date.now(); },
   });
-  stripOn(heroSpans, n, n > 1, heroAt);
+  stripOn(heroSpans, n, false, heroAt);
   // a name goes straight to its slide (the short way round)
   heroSpans.forEach((sp) => (sp.onclick = () => { heroGrab = Date.now(); heroPv.to(+sp.dataset.at); }));
   heroPv.panels().concat([...$('#hpv').querySelectorAll('.copy')]).forEach((p) => {
@@ -717,111 +729,13 @@ function drawHero() {
   });
   heroTime();
 }
-// the line under the current name fills over the slide's time (drawn by the phone, not ticked)
+// the next slide, after this one's time
 function heroTime() {
-  const on = [...document.querySelectorAll('#hstrip span.on')];
-  document.querySelectorAll('#hstrip span').forEach((s) => s.classList.remove('run'));
-  if (on.length) { void on[0].offsetWidth; on.forEach((s) => s.classList.add('run')); }
   clearTimeout(heroTime.t);
   heroTime.t = setTimeout(() => {
     if (page || document.hidden || !heroPv || Date.now() - heroGrab < 4000) return heroTime();
     heroPv.go(1);
   }, HERO_MS);
-}
-function teamFaces(t, small) {
-  const f = [];
-  const g = t.live || t.next;
-  if (g && small) f.push('<div class="t-k ellip">' + esc((t.live ? 'live · ' : 'next · ') + g.league) + '</div><div class="vs small" style="margin-top:10px">' + crest(g.home.logo, '') +
-    '<div class="t-mid" style="font-size:24px">' + esc(t.live ? g.home.score + '–' + g.away.score : hm(g.start)) + '</div>' + crest(g.away.logo, '') + '</div><div class="t-line t-soft ellip" style="margin-top:8px">' +
-    esc((g.home.short || g.home.name) + ' v ' + (g.away.short || g.away.name)) + '</div><div class="t-line t-soft ellip">' + esc(t.live ? g.status : dayOf(g.start)) + '</div>');
-  else if (g) f.push('<div class="t-k">' + esc(t.live ? 'live · ' + g.league : 'next · ' + g.league) + '</div><div class="vs" style="margin-top:10px">' + crest(g.home.logo, '') +
-    '<div class="t-mid">' + esc(t.live ? g.home.score + '–' + g.away.score : hm(g.start)) + '</div>' + crest(g.away.logo, '') + '</div><div class="t-line t-soft" style="margin-top:8px">' +
-    esc(g.home.name + ' v ' + g.away.name) + '</div><div class="t-line t-soft">' + esc(t.live ? g.status : when(g.start)) + '</div>');
-  const r = (t.results || [])[0];
-  if (r) f.push('<div class="t-k ellip">last · ' + esc(r.league) + '</div><div class="t-mid" style="margin-top:8px' + (small ? ';font-size:20px' : '') + '">' + esc((small ? (r.home.short || r.home.name) : r.home.name) + ' ' + r.home.score + '–' + r.away.score + ' ' + (small ? (r.away.short || r.away.name) : r.away.name)) +
-    '</div><div style="margin-top:10px">' + (t.results || []).slice(0, 5).map((x) => '<span class="sq ' + x.outcome + '">' + x.outcome + '</span>').join('') + '</div>');
-  const us = t.table && t.table.rows.find((x) => x.us);
-  if (us) f.push('<div class="t-k">' + esc(t.table.name) + '</div><div class="t-big" style="margin-top:6px">' + us.rank + '</div><div class="t-line t-soft">' + us.points + ' points · ' + us.played + ' played</div>');
-  return f.length ? f : ['<div class="t-mid">' + esc(t.name) + '</div>'];
-}
-function tiles() {
-  const T = [];
-  const w = S.weather;
-  // nothing yet (the TV still answering, the web slow): the tile stays, saying so, so its page can always be reached
-  const wait = (icon, line) => ['<div style="margin-top:4px">' + ico(icon, 40) + '</div><div class="t-line t-soft" style="margin-top:14px">' + esc(line) + '</div>'];
-  if (!w) T.push({ id: 'weather', size: 'w', c: C.cyan, label: 'Weather', faces: wait('sun', 'getting the weather') });
-  if (w) T.push({ id: 'weather', size: 'w', c: w.day === false ? C.cobalt : C.cyan, label: 'Weather · ' + w.city, faces: [
-    '<div style="display:flex;align-items:center;gap:14px"><div class="t-big" style="font-size:72px">' + w.temp + '°</div><div>' + ico(skyIcon(w.sky, w.day), 40) +
-      '<div class="t-mid" style="font-size:22px;margin-top:4px">' + esc(w.condition) + '</div><div class="t-line t-soft">' + w.high + '° / ' + w.low + '°</div></div></div>',
-    '<div class="t-k">the next hours</div><div class="cols">' + w.hours.filter((_, i) => i % 2 === 1).slice(0, 6).map((h) => '<div>' + esc(h.label) + ico(skyIcon(h.sky, h.day)) + h.temp + '°</div>').join('') + '</div>',
-    '<div class="t-k">this week</div><div class="cols">' + w.days.slice(1, 6).map((d) => '<div>' + esc(d.day) + ico(skyIcon(d.sky, true)) + d.high + '° <span class="t-soft">' + d.low + '°</span></div>').join('') + '</div>',
-  ] });
-  T.push({ id: 'remote', size: 'm', c: S.accent, label: 'Remote', faces: ['<div style="display:flex;height:100%;align-items:center;justify-content:center">' + ico('pad', 64) + '</div>'] });
-  T.push({ id: 'ac', size: 'm', c: C.steel, label: 'Air con', faces: ['<div style="margin-top:4px">' + ico('power', 40) + '</div><div class="t-mid" style="margin-top:14px">press</div><div class="t-line t-soft">' +
-    'on or off</div>'] });
-  T.push({ id: 'bayern', size: 'w', c: C.red, label: 'FC Bayern', faces: S.bayern ? teamFaces(S.bayern) : wait('trophy', 'fixtures, results and tables') });
-  const ck = S.cricket || [], playing = ck.filter(inPlay);
-  const cf = [...new Set(playing.concat([cricketNow(), ck.find((g) => g.state === 'pre'), [...ck].reverse().find((g) => g.state === 'post')].filter(Boolean)))].slice(0, 3).map((g) =>
-    '<div class="t-k">' + (inPlay(g) ? 'live' : g.state === 'in' ? 'stumps' : g.state === 'pre' ? 'next' : 'result') + '</div><div class="t-line" style="margin-top:6px;font-weight:600">' + esc(g.home.short || g.home.name) + ' ' + esc(g.home.score) +
-    '</div><div class="t-line" style="font-weight:600">' + esc(g.away.short || g.away.name) + ' ' + esc(g.away.score) + '</div><div class="t-line t-soft" style="margin-top:4px">' + esc(g.state === 'pre' ? when(g.start) : (g.note || g.status)) + '</div>');
-  // the cricket page: every match, the ones being played first (the hero's cricket card opens the live one at once)
-  T.push({ id: 'cricket', size: 'm', c: C.steel, label: 'Cricket', faces: cf.length ? cf : wait('trophy', 'no matches right now') });
-  const now = new Date(S.now);
-  const ev = (S.calendar || [])[0], due = (S.dates || [])[0];
-  T.push({ id: due ? 'dates' : 'calendar', size: 'm', c: C.navy, label: 'Calendar', faces: ['<div class="t-big" style="font-size:66px">' + now.toLocaleDateString('en-GB', { day: 'numeric', ...TZ }) +
-    '</div><div class="t-mid" style="font-size:24px">' + now.toLocaleDateString('en-GB', { weekday: 'long', ...TZ }).toLowerCase() + '</div>']
-    .concat(due ? ['<div class="t-k">' + esc(DKIND[due.kind] ? DKIND[due.kind][0] : 'reminder') + '</div><div class="t-head" style="margin-top:6px">' + esc(due.title) +
-      '</div><div class="t-big" style="font-size:44px;margin-top:auto">' + (due.days === 0 ? 'today' : esc(due.days) + '<span class="t-line t-soft" style="font-size:18px"> ' + (due.days === 1 ? 'day to go' : 'days to go') + '</span>') + '</div>'] : [])
-    .concat(ev ? ['<div class="t-k">next</div><div class="t-head" style="margin-top:6px">' + esc(ev.name) + '</div><div class="t-line t-soft" style="margin-top:4px">' + esc(ev.when) + '</div>'] : []) });
-  const f = films(), fl = (f.trending || []).slice(0, 5);
-  if (!fl.length) T.push({ id: 'films', at: 'trending', size: 'w', c: C.graphite, label: 'Films and series', faces: wait('film', 'Netflix, Prime Video and Shahid') });
-  if (fl.length) T.push({ id: 'films', at: 'trending', size: 'w', c: C.graphite, label: 'Films and series', pics: fl.map((t) => t.wide), faces: fl.map((t) =>
-    '<div style="position:absolute;left:12px;right:12px;bottom:28px"><div class="t-k">' + esc(t.svc || 'trending') + '</div><div class="t-head" style="margin-top:4px;font-size:20px">' + esc(t.title) + '</div></div>') });
-  const m = S.money;
-  if (!m) T.push({ id: 'money', size: 'm', c: C.teal, label: 'Money', faces: wait('coins', 'getting the rates') });
-  if (m) T.push({ id: 'money', size: 'm', c: C.teal, label: 'Money', faces: [
-    '<div class="t-k">AED 1,000 · Sri Lanka</div><div class="t-mid" style="margin-top:8px;font-size:32px">' + n0(m.lkr * 1000) + '</div><div class="t-line t-soft">rupees</div>',
-    '<div class="t-k">AED 1,000 · India</div><div class="t-mid" style="margin-top:8px;font-size:32px">' + n0(m.inr * 1000) + '</div><div class="t-line t-soft">rupees</div>',
-  ].concat(m.gold ? ['<div class="t-k">gold 22K · a gram</div><div class="t-mid" style="margin-top:8px;font-size:32px">' + n2(m.gold.k22) + '</div><div class="t-line t-soft">dirhams</div>'] : []) });
-  T.push({ id: 'clocks', size: 'm', c: C.cobalt, label: 'World clocks', faces: (S.clocks || []).filter((x) => x.city !== 'Dubai').map((x) =>
-    '<div class="t-k">' + esc(x.city) + '</div><div class="t-big" style="font-size:50px;margin-top:6px">' + x.time + '</div><div class="t-line t-soft">' +
-    (x.city === 'Colombo' || x.city === 'Mumbai' ? (x.awake ? 'awake' : 'asleep') : x.day) + '</div>') });
-  const news = (S.news || []).slice(0, 4);
-  if (!news.length) T.push({ id: 'news', size: 'w', c: C.crimson, label: 'News', faces: wait('globe', 'getting the news') });
-  if (news.length) T.push({ id: 'news', size: 'w', c: C.crimson, label: 'News', pics: news.map((n) => n.image), faces: news.map((n) =>
-    '<div style="position:absolute;left:12px;right:12px;bottom:28px"><div class="t-k">' + esc(n.source) + (storyAgo(n) ? ' · ' + esc(storyAgo(n)) : '') + '</div><div class="t-head" style="margin-top:4px">' + esc(n.title) + '</div></div>') });
-  const r = S.radio;
-  T.push({ id: 'radio', size: 'm', c: C.orange, label: 'Radio', faces: [r && r.on ? '<div class="t-k">' + (r.playing ? 'on now' : r.tuning ? 'tuning in' : 'paused') + '</div><div class="t-mid" style="margin-top:8px;font-size:26px">' + esc(r.name) +
-    '</div><div class="t-line t-soft ellip">' + esc(r.song) + '</div>' : '<div style="margin-top:4px">' + ico('radio', 40) + '</div><div class="t-mid" style="margin-top:14px;font-size:24px">metro radio</div><div class="t-line t-soft">Tamil, Hindi, Sinhala</div>'] });
-  const vids = (S.videos || []).slice(0, 4);
-  if (!vids.length) T.push({ id: 'youtube', size: 'm', c: C.ytred, label: 'YouTube', faces: wait('yt', 'your channels') });
-  if (vids.length) T.push({ id: 'youtube', size: 'm', c: C.ytred, label: 'YouTube', pics: vids.map((v) => v.pic), faces: vids.map((v) =>
-    '<div style="position:absolute;left:10px;right:10px;bottom:28px"><div class="t-line" style="font-weight:600;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">' + esc(v.title) + '</div></div>') });
-  if (S.playing) T.push({ id: 'notes', at: 'playing', size: 'w', c: C.orange, label: 'Playing · ' + S.playing.app, faces: ['<div style="display:flex;gap:12px;align-items:center;height:100%">' + ico('music', 44) +
-    '<div style="min-width:0"><div class="t-head">' + esc(S.playing.title) + '</div><div class="t-line t-soft ellip">' + esc(S.playing.artist) + '</div></div></div>'] });
-  const notes = S.notes || [];
-  T.push({ id: 'notes', size: 'm', c: C.violet, label: 'Notifications', count: notes.length || '', faces: [notes.length ? '<div class="t-big" style="font-size:66px">' + notes.length + '</div><div class="t-line t-soft ellip">' + esc(notes[0].app) + '</div>' :
-    '<div style="margin-top:6px">' + ico('bell', 40) + '</div><div class="t-line t-soft" style="margin-top:14px">all caught up</div>'] });
-  const lv = S.live || [];
-  T.push({ id: 'cricket', at: 'scores', size: 'm', c: C.emerald, label: 'Scores', count: lv.length ? lv.length + ' live' : '', faces: lv.length ? lv.slice(0, 3).map((g) =>
-    '<div class="t-k ellip">' + esc(g.league) + '</div><div class="t-line" style="margin-top:6px;font-weight:600">' + esc(g.home.short || g.home.name) + ' ' + esc(g.home.score) + '</div><div class="t-line" style="font-weight:600">' +
-    esc(g.away.short || g.away.name) + ' ' + esc(g.away.score) + '</div><div class="t-line t-soft">' + esc(g.status) + '</div>') : ['<div style="margin-top:6px">' + ico('trophy', 40) + '</div><div class="t-line t-soft" style="margin-top:14px">nothing live</div>'] });
-  T.push({ id: 'bayern', at: 'germany', size: 'm', c: C.graphite, label: 'Germany', faces: S.germany ? teamFaces(S.germany, true).slice(0, 2) : wait('trophy', 'Die Mannschaft') });
-  T.push({ id: 'photos', size: 'm', c: C.magenta, label: 'Photos', faces: ['<div style="display:flex;height:100%;align-items:center;justify-content:center">' + ico('image', 56) + '</div>',
-    '<div class="t-mid" style="font-size:22px;margin-top:4px">your photos on the TV</div><div class="t-line t-soft" style="margin-top:6px">full screen, in a moment</div>'] });
-  if (!S.verse) T.push({ id: 'verse', size: 'w', c: C.mauve, label: 'Verse of the day', faces: wait('book', 'today\'s verse') });
-  if (S.verse) T.push({ id: 'verse', size: 'w', c: C.mauve, label: 'Verse of the day', faces: ['<div class="t-line" style="font-size:17px;line-height:1.35;font-weight:350;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden">“' +
-    esc(S.verse.text) + '”</div><div class="t-line t-soft" style="margin-top:6px">' + esc(S.verse.ref) + '</div>'] });
-  T.push({ id: 'search', size: 's', c: C.graphite, label: 'Search', faces: [ico('search')] });
-  T.push({ id: 'apps', size: 's', c: C.cobalt, label: 'Apps', faces: [ico('grid')] });
-  T.push({ id: 'timer', size: 's', c: C.amber, label: 'Timer', faces: [ico('clock')] });
-  T.push({ id: 'cricket', at: 'rankings', size: 's', c: C.emerald, label: 'Rankings', faces: [ico('trophy')] });
-  T.push({ id: 'remote', at: 'inputs', size: 's', c: C.navy, label: 'Inputs', faces: [ico('hdmi')] });
-  T.push({ id: 'remote', at: 'send', size: 's', c: C.magenta, label: 'Message', faces: [ico('chat')] });
-  T.push({ id: 'settings', at: 'this tv', size: 's', c: C.steel, label: 'This TV', faces: [ico('tv')] });
-  T.push({ id: 'settings', size: 's', c: C.graphite, label: 'Settings', faces: [ico('gear')] });
-  T.push({ id: 'all', size: 's', c: C.graphite, label: 'All sections', faces: [ico('list')] });
-  return T;
 }
 let picked = [];   // the titles shown, by the index their cards carry
 // a poster, with the title's wide picture under it: when the poster is missing or doesn't load, the picture shows
@@ -845,86 +759,141 @@ function filmsRanked(l) {
     (t.imdb ? '<div class="s">IMDb ' + (+t.imdb).toFixed(1) + '</div>' : '') + '</div>' + chev + '</div>'; }).join('') + '</div>';
 }
 const filmsGrid = (l) => (l && l.length ? '<div class="grid2p">' + l.map((t) => posterCard(t)).join('') + '</div>' : none('Nothing here yet'));
-function filmRow(title, note, l, kind, at) {
+function filmRow(key, title, note, l, kind, at) {
   if (!l || !l.length) return '';
-  return '<div class="head"><b>' + title + '</b><span>' + esc(note) + '</span><em data-films="' + at + '">all</em></div><div class="row-x' + (kind === 'ranked' ? ' ranked-row' : '') + '">' + l.map((t) => kind === 'wide' ? wideCard(t) : posterCard(t, kind === 'ranked')).join('') + '</div>';
+  return '<section class="wrow" data-card="' + key + '"><div class="head"><b>' + title + '</b><span>' + esc(note) + '</span><em data-go="films|' + at + '">All</em></div><div class="row-x' + (kind === 'ranked' ? ' ranked-row' : '') + '">' + l.map((t) => kind === 'wide' ? wideCard(t) : posterCard(t, kind === 'ranked')).join('') + '</div></section>';
 }
 
+/* ---------------------------------------------------------------- Home's cards */
+// One card for each thing, everything it has to say on it at once. The order, and which are put away, are this phone's
+// own (Arrange Home).
+const CARDS = [['quick', 'Quick settings'], ['hero', 'Highlights'], ['weather', 'Weather'], ['bayern', 'FC Bayern'], ['cricket', 'Cricket'], ['money', 'Money'], ['calendar', 'Calendar and dates'],
+  ['trending', 'Trending'], ['night', 'Film night'], ['radio', 'Radio and sounds'], ['netflix', 'Netflix top 10'], ['news', 'News'], ['prime', 'Prime top 10'], ['clocks', 'World clocks'], ['scores', 'Live scores'],
+  ['fresh', 'New on your services'], ['tvnotes', 'Notes on the TV'], ['notes', 'Notifications'], ['youtube', 'YouTube'], ['series', 'Netflix series'], ['germany', 'Germany'], ['photos', 'Photos to the TV'],
+  ['indian', 'Indian films'], ['verse', 'Verse of the day'], ['rated', 'Highly rated']];
+const CARDS_KEY = 'metro-home';
+function homePlan() {
+  let p = {};
+  try { p = JSON.parse(keptIn(CARDS_KEY) || '{}') || {}; } catch (e) { }
+  const all = CARDS.map((c) => c[0]), order = (Array.isArray(p.order) ? p.order : []).filter((k) => all.includes(k));
+  // a card newer than the order kept: after the one it follows by default
+  all.forEach((k, i) => { if (!order.includes(k)) { const at = order.indexOf(all[i - 1]); order.splice(at < 0 ? (i ? order.length : 0) : at + 1, 0, k); } });
+  return { order, hidden: (Array.isArray(p.hidden) ? p.hidden : []).filter((k) => all.includes(k)) };
+}
+const cardOf = (key, wide, icon, label, body, o) => { o = o || {}; return '<section class="wc' + (wide ? ' wide' : '') + (o.cls ? ' ' + o.cls : '') + '" data-card="' + key + '" data-go="' + (o.go || key) + '" style="--c:' + (o.c || C.steel) + '">' +
+  '<header><i class="wi">' + ico(icon) + '</i><span class="ellip">' + esc(label) + '</span>' + (o.side ? '<em>' + esc(o.side) + '</em>' : '') + '</header>' + body + '</section>'; };
+const waiting = (line) => '<p class="wsoft">' + esc(line) + '</p>';
+const pill = (icon, name, line, attr, on) => '<button class="qs' + (on ? ' on' : '') + '" ' + attr + '>' + ico(icon) + '<span><b>' + esc(name) + '</b><small>' + esc(line) + '</small></span></button>';
+const sideOfGame = (s, sc) => '<div class="gl">' + crest(s.logo, '', s.name) + '<span class="ellip">' + esc(s.short && s.name.length > 16 ? s.short : s.name) + '</span><b>' + esc(sc) + '</b></div>';
+// a club's card: the match on now or next, how the last five went, where it stands
+function clubCard(key, t, label, c, go, wide) {
+  if (!t) return cardOf(key, wide, 'trophy', label, waiting('Fixtures, results and tables'), { go, c });
+  const g = t.live || t.next, us = t.table && t.table.rows.find((x) => x.us), five = (t.results || []).slice(0, 5);
+  return cardOf(key, wide, 'trophy', label, (g ? '<div class="game">' + '<div class="gside">' + crest(g.home.logo, '', g.home.name) + '<span>' + esc(g.home.short || g.home.name) + '</span></div><div class="gmid"><b>' +
+    esc(t.live ? g.home.score + '–' + g.away.score : hm(g.start)) + '</b><small>' + esc(t.live ? g.status : whenDay(g.start)) + '</small></div><div class="gside">' + crest(g.away.logo, '', g.away.name) + '<span>' + esc(g.away.short || g.away.name) + '</span></div></div>' : '') +
+    '<div class="wfoot"><span>' + (five.length ? five.map((x) => '<span class="sq ' + x.outcome + '">' + x.outcome + '</span>').join('') : '') + '</span>' + (us && wide ? '<span class="wsoft">' + us.rank + ordinal(us.rank) + ' · ' + us.points + ' points</span>' : '') + '</div>',
+    { go, c, side: t.live ? 'Live' : g && wide ? g.league : '', cls: t.live ? 'live' : '' });
+}
+const whenDay = (ms) => { const d = dayIn(ms), n = dayIn(Date.now()); return d === n ? 'Today' : d === dayIn(Date.now() + 864e5) ? 'Tomorrow' : new Date(ms).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', ...TZ }); };
+const DRAW = {
+  hero: () => '<section class="wrow hero" data-card="hero" id="hero"></section>',
+  quick: () => {
+    const tv = S.tv || {}, on = tv.on !== false, p = S.playing, t = S.timer || {}, run = t.phase === 'Running', n = (S.notes_tv || []).length;
+    return '<section class="wrow quick" data-card="quick">' +
+      pill(on ? 'tv' : 'power', 'TV', on ? (p ? p.app : tv.away ? 'Another input' : 'On') : 'Off · tap for on', on ? 'data-go="remote"' : 'data-power="on"', on) +
+      pill('power', 'Air con', 'Press or schedule', 'data-go="ac"') +
+      pill('clock', 'Timer', run ? Math.max(1, Math.ceil((t.left - (Date.now() - seen)) / 60000)) + ' min left' : 'On the TV', 'data-go="timer"', run) +
+      pill('film', 'Film night', 'Pick together', 'data-go="night"') +
+      pill('chat', 'Message', 'Over what is on', 'data-go="remote|send"') +
+      pill('note', 'Notes', n ? n + ' on the TV' : 'For the TV', 'data-go="tvnotes"', n > 0) + '</section>';
+  },
+  weather: () => { const w = S.weather;
+    if (!w) return cardOf('weather', true, 'sun', 'Weather', waiting('Getting the weather'), { c: C.cyan });
+    return cardOf('weather', true, skyIcon(w.sky, w.day), w.city, '<div class="wnow"><b class="wbig">' + w.temp + '°</b><div><div class="wt">' + esc(w.condition) + '</div><div class="wsoft">High ' + w.high + '° · low ' + w.low + '°</div></div></div>' +
+      '<div class="cols">' + w.hours.filter((_, i) => i % 2 === 1).slice(0, 6).map((h) => '<div>' + esc(h.label) + ico(skyIcon(h.sky, h.day)) + '<b>' + h.temp + '°</b></div>').join('') + '</div>', { c: w.day === false ? C.cobalt : C.cyan }); },
+  bayern: () => clubCard('bayern', S.bayern, 'FC Bayern', C.red, 'bayern', true),
+  germany: () => clubCard('germany', S.germany, 'Germany', C.graphite, 'bayern|germany', false),
+  cricket: () => { const ck = S.cricket || [], g = ck.find(inPlay) || cricketNow() || ck.find((x) => x.state === 'pre') || [...ck].reverse().find((x) => x.state === 'post');
+    if (!g) return cardOf('cricket', false, 'trophy', 'Cricket', waiting('No matches right now'), { c: C.emerald });
+    const pre = g.state === 'pre', cut = (s) => String(s || '').split('(')[0].trim();
+    return cardOf('cricket', false, 'trophy', 'Cricket', '<div class="gls">' + sideOfGame(g.home, pre ? '' : cut(g.home.score)) + sideOfGame(g.away, pre ? '' : cut(g.away.score)) + '</div><p class="wsoft two">' + esc(pre ? when(g.start) : (g.note || g.status)) + '</p>',
+      { c: C.emerald, side: inPlay(g) ? 'Live' : '', cls: inPlay(g) ? 'live' : '' }); },
+  scores: () => { const l = S.live || [];
+    return cardOf('scores', false, 'trophy', 'Scores', l.length ? '<div class="gls small">' + l.slice(0, 3).map((g) => '<div class="gl"><span class="ellip">' + esc((g.home.short || g.home.name) + ' v ' + (g.away.short || g.away.name)) + '</span><b>' +
+      esc(g.sport === 'Cricket' ? g.status : g.home.score + '–' + g.away.score) + '</b></div>').join('') + '</div>' : waiting('Nothing live right now'), { go: 'cricket|scores', c: C.emerald, side: l.length ? l.length + ' live' : '' }); },
+  money: () => { const m = S.money;
+    if (!m) return cardOf('money', false, 'coins', 'Money', waiting('Getting the rates'), { c: C.teal });
+    const row = (a, b) => '<div class="gl"><span>' + a + '</span><b>' + b + '</b></div>';
+    return cardOf('money', false, 'coins', 'AED 1,000', '<div class="gls">' + row('Sri Lanka', n0(m.lkr * 1000)) + row('India', n0(m.inr * 1000)) + (m.gold ? row('Gold 22K', n2(m.gold.k22)) : '') + '</div>', { c: C.teal }); },
+  calendar: () => { const now = new Date(), ev = (S.calendar || [])[0], due = (S.dates || [])[0];
+    return cardOf('calendar', false, 'cal', now.toLocaleDateString('en-GB', { weekday: 'long', ...TZ }), '<div class="wbig">' + now.toLocaleDateString('en-GB', { day: 'numeric', ...TZ }) + '</div><p class="wsoft two">' +
+      esc(due ? due.title + ' · ' + (due.days === 0 ? 'today' : due.days === 1 ? 'tomorrow' : 'in ' + due.days + ' days') : ev ? ev.name + ' · ' + ev.when : 'Nothing coming up') + '</p>', { go: due ? 'dates' : 'calendar', c: C.cobalt }); },
+  clocks: () => { const l = (S.clocks || []).filter((x) => x.city !== 'Dubai').slice(0, 3);
+    return l.length ? cardOf('clocks', false, 'clock', 'World clocks', '<div class="gls">' + l.map((x) => '<div class="gl"><span class="ellip">' + esc(x.city) + '</span><b>' + esc(x.time) + '</b></div>').join('') + '</div>', { c: C.cobalt }) : ''; },
+  night: () => cardOf('night', false, 'film', 'Film night', '<div class="wt">What shall we watch?</div><p class="wsoft two">Everyone swipes on their own phone. The TV shows what you agree on.</p>', { c: C.magenta }),
+  radio: () => { const r = S.radio || {};
+    return cardOf('radio', false, 'radio', r.on ? (r.playing ? 'On now' : r.tuning ? 'Tuning in' : 'Paused') : 'Radio', '<div class="wt two">' + esc(r.on ? r.name : 'Stations and calm sounds') + '</div><p class="wsoft two">' + esc(r.on ? r.song || '' : 'Tamil, Hindi, Sinhala, English, rain and the sea') + '</p>', { c: C.orange }); },
+  news: () => { const l = (S.news || []).slice(0, 3);
+    return cardOf('news', true, 'globe', 'News', l.length ? '<div class="heads">' + l.map((n) => '<div><div class="grow"><div class="wt two">' + esc(n.title) + '</div><div class="wsoft">' + esc([n.source, storyAgo(n)].filter(Boolean).join(' · ')) + '</div></div>' +
+      (n.image ? '<i style="' + bg(n.image) + '"></i>' : '') + '</div>').join('') + '</div>' : waiting('Getting the news'), { c: C.crimson }); },
+  tvnotes: () => { const l = S.notes_tv || [];
+    return cardOf('tvnotes', false, 'note', 'Notes', l.length ? '<div class="wt two">' + esc(l[0].text) + '</div><p class="wsoft">' + esc((l[0].by ? l[0].by + ' · ' : '') + (l.length > 1 ? 'and ' + (l.length - 1) + ' more' : 'on the TV')) + '</p>' : waiting('Leave a note on the TV for whoever sits down next'), { c: C.amber }); },
+  notes: () => { const l = S.notes || [];
+    return cardOf('notes', false, 'bell', 'Notifications', l.length ? '<div class="wt two">' + esc(l[0].title) + '</div><p class="wsoft ellip">' + esc(l[0].app) + '</p>' : waiting("You're all caught up"), { c: C.violet, side: l.length || '' }); },
+  youtube: () => { const l = (S.videos || []).slice(0, 8);
+    return l.length ? '<section class="wrow" data-card="youtube"><div class="head"><b>YouTube</b><span>From your channels</span><em data-go="youtube">All</em></div><div class="row-x">' + l.map((v) => '<div class="card" data-video="' + esc(v.id) + '"><div class="art" style="' + bg(v.pic) +
+      '"></div><div class="n">' + esc(v.title) + '</div><div class="s ellip">' + esc(v.channel) + ' · ' + ago(v.at) + '</div></div>').join('') + '</div></section>' : ''; },
+  photos: () => cardOf('photos', false, 'image', 'Photos', '<div class="wt">Show photos on the TV</div><p class="wsoft two">Full screen, straight from this phone</p>', { c: C.magenta }),
+  verse: () => S.verse ? cardOf('verse', true, 'book', 'Verse of the day', '<p class="wverse">' + esc(/["“”]/.test(S.verse.text) ? S.verse.text : '“' + S.verse.text + '”') + '</p><p class="wsoft">' + esc(S.verse.ref) + '</p>', { c: C.mauve }) : '',
+  trending: () => filmRow('trending', 'Trending', 'Netflix · Prime Video · Shahid', films().trending, 'wide', 'trending'),
+  netflix: () => filmRow('netflix', 'Netflix top 10', 'Films in the UAE' + (films().netflixWeek ? ' · ' + films().netflixWeek : ' · weekly'), films().netflix, 'ranked', 'netflix'),
+  prime: () => filmRow('prime', 'Prime top 10', 'Films in the UAE', films().prime, 'ranked', 'prime video'),
+  fresh: () => filmRow('fresh', 'New on your services', 'Just added in the UAE', films().fresh, 'wide', 'new'),
+  series: () => filmRow('series', 'Netflix series', 'Top 10 this week', films().netflixShows, 'ranked', 'series'),
+  indian: () => filmRow('indian', 'Indian films', 'On your services', films().indian, 'poster', 'indian'),
+  rated: () => filmRow('rated', 'Highly rated', 'IMDb 8 and above', films().rated, 'poster', 'highly rated'),
+};
+// what each card said when it was drawn: a card is only drawn again when it says something else
+let said = {};
+function drawCard(k) { try { return DRAW[k](); } catch (e) { console.error(e); return ''; } }
+function wireHome(box) {
+  box.querySelectorAll('[data-go]').forEach((el) => { el.onclick = (e) => { e.stopPropagation(); const [id, at] = el.dataset.go.split('|'); open(id, at || 0); }; });
+  box.querySelectorAll('[data-t]').forEach((el) => { el.onclick = () => openTitle(picked[+el.dataset.t]); });
+  box.querySelectorAll('[data-video]').forEach((b) => (b.onclick = () => act('youtube', q('url', 'https://www.youtube.com/watch?v=' + b.dataset.video))));
+}
 function redrawTiles() {
   const box = $('#tiles');
   if (!box) return drawStart();
-  const T = tiles();
-  box.innerHTML = tileHtml(T);
-  box.querySelectorAll('.tile').forEach((el) => { const t = T[+el.dataset.i]; press(el); el.onclick = () => open(t.id, t.at || 0); });
-  flips(T);
+  const p = homePlan();
+  p.order.filter((k) => !p.hidden.includes(k) && k !== 'hero').forEach((k) => {
+    const old = box.querySelector(':scope > [data-card="' + k + '"]'), html = drawCard(k), was = said[k];
+    if (plainOf(html) === was) return;
+    said[k] = plainOf(html);
+    if (!old || !html) return void (old ? old.remove() : 0);
+    const row = old.querySelector('.row-x'), x = row ? row.scrollLeft : 0;
+    old.insertAdjacentHTML('afterend', html);
+    const now = old.nextElementSibling;
+    old.remove();
+    now.classList.add('fresh');
+    if (x && now.querySelector('.row-x')) now.querySelector('.row-x').scrollLeft = x;
+    wireOne(now);
+  });
 }
-function tileHtml(T) {
-  return T.map((t, i) => {
-    const k = t.id + i, at = (tileAt[k] || 0) % t.faces.length;
-    const pic = (j) => t.pics && t.pics[j] ? ' pic" style="' + bg(t.pics[j]) : '';
-    return '<div class="tile ' + t.size + '" data-i="' + i + '" style="--c:' + t.c + '"><div class="flip"><div class="face front' + pic(at) + '">' + t.faces[at] +
-      '</div><div class="face back' + pic((at + 1) % t.faces.length) + '">' + (t.faces.length > 1 ? t.faces[(at + 1) % t.faces.length] : '') + '</div></div>' +
-      '<div class="label">' + esc(t.label) + '</div>' + (t.count ? '<div class="count">' + esc(t.count) + '</div>' : '') + '</div>';
-  }).join('');
-}
-let flipTimer = null;
-// Windows Phone never turned two tiles at once: one every couple of seconds
-function flips(T) {
-  clearInterval(flipTimer);
-  let n = 0;
-  flipTimer = setInterval(() => {
-    if (page || document.hidden) return;
-    const many = T.map((t, i) => i).filter((i) => T[i].faces.length > 1);
-    if (!many.length) return;
-    const i = many[n++ % many.length], t = T[i], k = t.id + i;
-    const el = document.querySelector('#tiles .tile[data-i="' + i + '"] .flip');
-    if (!el) return;
-    const next = ((tileAt[k] || 0) + 1) % t.faces.length;
-    const hidden = el.classList.contains('turned') ? el.querySelector('.front') : el.querySelector('.back');
-    hidden.innerHTML = t.faces[next];
-    if (t.pics) { hidden.classList.toggle('pic', !!t.pics[next]); hidden.style.backgroundImage = t.pics[next] ? "url('" + t.pics[next] + "')" : ''; }
-    el.classList.toggle('turned');
-    tileAt[k] = next;
-  }, 2600);
-}
-// the first Start after the app opens turns in, a part after another (what is below the screen isn't waited for)
-let launched = false;
-function launchIn() {
-  if (launched) return;
-  launched = true;
-  const els = ['#aura', '#start .top'].map((q) => $(q)).concat([...document.querySelectorAll('#startBody > *:not(#tiles), #tiles > .tile')])
-    .filter((e) => e && e.getBoundingClientRect().top < innerHeight + 40).slice(0, 18);
-  els.forEach((e, i) => { e.style.setProperty('--li', i); e.classList.add('lin'); });
-  const bar = $('#bar'); bar.classList.add('lin');
-  setTimeout(() => { els.concat([bar]).forEach((e) => e.classList.remove('lin')); }, 1500);
-}
+const plainOf = (h) => h.replace(/ data-t="\d+"/g, '');
+function wireOne(el) { const b = document.createElement('div'); wireHome({ querySelectorAll: (s) => [...(el.matches(s) ? [el] : []), ...el.querySelectorAll(s)] }); return b; }
 function drawStart() {
   drawStatus();
-  const T = tiles();
-  const f = films();
-  picked = []; games = []; storyList = [];
-  const d = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', ...TZ });
-  const w = S.weather;
-  $('#startBody').innerHTML = '<div class="greet"><b>' + greeting() + '</b><span>' + esc(d) + '</span></div><section class="hero" id="hero"></section>' +
-    '<div class="head"><b>today</b><span>' + esc(w ? w.temp + '° and ' + w.condition.toLowerCase() + ' in ' + w.city : '') + '</span></div><section id="tiles" class="tiles">' +
-    tileHtml(T) + '</section><div class="allsect" id="allsect">all sections ' + ico('back') + '</div>' +
-    filmRow('trending', 'Netflix · Prime Video · Shahid', f.trending, 'wide', 'trending') +
-    filmRow('netflix top 10', 'films in the UAE' + (f.netflixWeek ? ' · ' + f.netflixWeek : ' · weekly'), f.netflix, 'ranked', 'netflix') +
-    filmRow('prime top 10', 'films in the UAE', f.prime, 'ranked', 'prime video') +
-    filmRow('new on your services', 'just added in the UAE', f.fresh, 'wide', 'new') +
-    filmRow('netflix series', 'top 10 this week', f.netflixShows, 'ranked', 'series') +
-    filmRow('indian films', 'on your services', f.indian, 'poster', 'indian') +
-    filmRow('highly rated', 'IMDb 8 and above', f.rated, 'poster', 'highly rated');
-  document.querySelectorAll('#tiles .tile').forEach((el) => { const t = T[+el.dataset.i]; press(el); el.onclick = () => open(t.id, t.at || 0); });
-  const allLink = $('#allsect');
-  if (allLink) { press(allLink); allLink.onclick = () => open('all'); }
-  document.querySelectorAll('#startBody [data-t]').forEach((el) => { press(el); el.onclick = () => openTitle(picked[+el.dataset.t]); });
-  document.querySelectorAll('#startBody [data-films]').forEach((el) => (el.onclick = () => open('films', el.dataset.films)));
+  const p = homePlan();
+  picked = []; games = []; storyList = []; said = {};
+  const d = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', ...TZ }), w = S.weather;
+  const html = p.order.filter((k) => !p.hidden.includes(k)).map((k) => { const h = drawCard(k); said[k] = plainOf(h); return h; }).join('');
+  $('#startBody').innerHTML = '<div class="greet">' + esc(d) + (w ? '<i></i>' + ico(skyIcon(w.sky, w.day)) + w.temp + '° ' + esc(w.condition) : '') + '</div>' +
+    '<button class="sbar" data-search>' + ico('search') + '<span>Search films, scores, apps</span></button><section id="tiles" class="home">' + html + '</section>' +
+    '<div class="btns ends"><button class="btn" data-go="all">' + ico('list') + 'Everything</button><button class="btn" data-go="arrange">' + ico('sliders') + 'Arrange Home</button></div>';
+  wireHome($('#startBody'));
   drawHero();
-  if (!launched && S) requestAnimationFrame(launchIn);
-  $('#foot').textContent = 'From your TV · Metro ' + (S.version || '') + '. On an iPhone, Share › Add to Home Screen makes this an app.';
-  drawBar();
-  flips(T);
+  $('#foot').textContent = 'From your TV · Metro ' + (S.version || '') + (matchMedia('(display-mode: standalone)').matches || navigator.standalone ? '' : '. On an iPhone, Share › Add to Home Screen makes this an app.');
+  drawBar(); drawNow();
 }
 
 /* ---------------------------------------------------------------- page pieces */
@@ -948,11 +917,14 @@ function ytmList() {
 function wireYtm(panel) {
   panel.querySelectorAll('[data-ytm]').forEach((b) => { press(b); b.onclick = () => act('ytm', q('list', b.dataset.ytm)); });
 }
-const TV = { timer: 'Timer', apps: 'Apps', weather: 'Weather', bayern: 'Bayern', cricket: 'Sports', money: 'Money', news: 'Reader', calendar: 'Calendar', ac: 'Ac', clocks: 'Clocks', verse: 'Bible', notes: 'Notifications', radio: 'Music', city: 'Weather' };
-const none = (t) => '<p class="sub" style="margin-top:14px">' + esc(t) + '</p>';
+const SND = { rain: 'rain', sea: 'waves', fire: 'flame', stream: 'waves', wind: 'wind', night: 'moonstar', fan: 'fan', deep: 'waves' };
+const TV = { style: 'Style', night: 'Night', usage: 'Usage', timer: 'Timer', apps: 'Apps', weather: 'Weather', bayern: 'Bayern', cricket: 'Sports', money: 'Money', news: 'Reader', calendar: 'Calendar', ac: 'Ac', clocks: 'Clocks', verse: 'Bible', notes: 'Notifications', radio: 'Music', city: 'Weather' };
+// a station with no logo: its number, or its first letters ("92", "R1", "VR")
+const mono = (n) => { const d = String(n).match(/\d{2,3}/); if (d) return d[0]; const w = String(n).split(/\s+/).filter(Boolean); return (w[1] && /^\d/.test(w[1]) ? w[0][0] + w[1][0] : w.length > 1 ? w[0][0] + w[1][0] : w[0].slice(0, 2)).toUpperCase(); };
+const none = (t, ic) => '<div class="none"><i>' + ico(ic || 'coffee') + '</i><p>' + esc(t) + '</p></div>';
 const cell = (s, v) => '<div class="cell"><div class="s">' + s + '</div><div class="v">' + v + '</div></div>';
 const padBtn = (k) => '<button data-k="' + k + '">' + ico(k) + '</button>';
-const keyBtn = (k, n) => '<button data-k="' + k + '">' + ico(k) + esc(n) + '</button>';
+const keyBtn = (k, n) => '<button data-k="' + k + '">' + ico(k) + esc(cap(n)) + '</button>';
 const tileBtn = (p, a, i, n, s, c) => '<div class="tilebtn" style="--c:' + c + '" data-act="' + p + '" data-arg="' + esc(a) + '">' + ico(i) + '<div><div class="n">' + esc(n) + '</div><div class="s">' + esc(s) + '</div></div></div>';
 const field = (p, name, hint, arg, i) => '<div class="sec">' + esc(name) + '</div><div class="row"><input data-for="' + p + '" data-arg="' + arg + '" placeholder="' + esc(hint) + '"><button class="go" data-send="' + p + '">' + ico(i) + '</button></div>';
 function rate(place, v, ago7, cur) {
@@ -964,7 +936,7 @@ function matchBlock(g, c) {
   if (!g) return none('No match coming up');
   return '<div class="band match tap" data-g="' + gref(g) + '" style="--c:' + c + '"><div class="t-k">' + esc(g.league) + (g.detail ? ' · ' + esc(g.detail) : '') + '</div><div class="crests"><div>' + crest(g.home.logo, '') + esc(g.home.name) +
     '</div><div class="score">' + (g.state === 'pre' ? hm(g.start) : esc(g.home.score + '–' + g.away.score)) + '</div><div>' + crest(g.away.logo, '') + esc(g.away.name) + '</div></div><div class="t-line" style="text-align:center">' +
-    esc(g.state === 'in' ? 'live · ' + g.status : g.state === 'pre' ? dayOf(g.start) + ' · ' + when(g.start) : g.status) + '</div></div>';
+    esc(g.state === 'in' ? 'live · ' + g.status : g.state === 'pre' ? when(g.start) : g.status) + '</div></div>';
 }
 let games = [], storyList = [];
 const gref = (g) => { games.push(g); return games.length - 1; };
@@ -982,16 +954,240 @@ function cricketNow() {
   return ck.find(inPlay) || ck.find((g) => g.state === 'in') || ck.find((g) => g.state === 'pre') || null;
 }
 // every section, with its panels to go straight to: nothing is more than two taps from Start
-const SECTIONS = [['weather', 'sun'], ['cricket', 'trophy'], ['bayern', 'trophy'], ['films', 'film'], ['radio', 'radio'], ['youtube', 'yt'], ['news', 'globe'],
-  ['money', 'coins'], ['verse', 'book'], ['calendar', 'cal'], ['dates', 'bell'], ['clocks', 'clock'], ['timer', 'clock'], ['ac', 'power'], ['remote', 'pad'], ['photos', 'image'],
-  ['apps', 'grid'], ['notes', 'bell'], ['search', 'search'], ['settings', 'gear']];
+/* ---------------------------------------------------------------- film night: everyone swipes, the TV shows what you agree on */
+const KINDS = ['Either', 'Film', 'Series'], MOODS = ['Anything', 'Funny', 'Exciting', 'Tense', 'Moving', 'Family', 'Indian'];
+const WHO = (() => { let w = keptIn('metro-who'); if (!/^[a-z0-9]{12}$/.test(w)) { w = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => (b % 36).toString(36)).join(''); store('metro-who', w); } return w; })();
+let N = null, deck = [], deckAt = 0, nightT = 0, nk = 'Either', nm = 'Anything';
+const pickRow = (list, on, attr) => '<div class="chips">' + list.map((x) => '<button class="chip pick' + (x === on ? ' on' : '') + '" data-' + attr + '="' + esc(x) + '">' + esc(x) + '</button>').join('') + '</div>';
+function nightPage() {
+  if (!N) return '<div class="skel" style="height:58vh;border-radius:28px;margin-top:6px"></div>';
+  const name = keptIn('metro-name');
+  if (!N.on) return '<div class="lead"><div class="mid">What shall we watch?</div><p class="sub">Start it here, then open this page on the other phones. Everyone swipes through the same titles, and the TV shows the ones you agree on.</p></div>' +
+    '<div class="sec">Your name</div><div class="row"><input id="nname" maxlength="16" placeholder="So the others know who said yes" autocomplete="off" value="' + esc(name) + '"></div>' +
+    '<div class="sec">Films or series</div>' + pickRow(KINDS, nk, 'nk') + '<div class="sec">In the mood for</div>' + pickRow(MOODS, nm, 'nm') +
+    '<div class="btns"><button class="btn primary" id="nstart">' + ico('film') + 'Start film night</button></div>';
+  if (!N.people.some((p) => p.you)) return '<div class="lead"><div class="mid">Film night is on</div><p class="sub">' + esc(N.people.map((p) => p.name).join(', ') || 'Nobody') + ' started it. ' + N.count + ' titles to swipe through.</p></div>' +
+    '<div class="sec">Your name</div><div class="row"><input id="nname" maxlength="16" placeholder="So the others know who said yes" autocomplete="off" value="' + esc(name) + '"></div><div class="btns"><button class="btn primary" id="njoin">Join</button></div>';
+  const left = deck.length - deckAt;
+  return '<div class="who">' + N.people.map((p) => '<span class="' + (p.you ? 'me' : '') + '"><b>' + esc(p.name.slice(0, 1).toUpperCase()) + '</b>' + esc(p.you ? 'You' : p.name) + '<small>' + (p.seen >= N.count ? 'done' : p.seen + ' of ' + N.count) + '</small></span>').join('') + '</div>' +
+    '<div class="deck" id="deck">' + (left > 0 ? [2, 1, 0].filter((i) => deck[deckAt + i]).map((i) => deckCard(deck[deckAt + i], i)).join('') : '<div class="dend"><div class="mid">That is all of them</div><p class="sub">' +
+    (N.matches.length ? 'You agree on ' + N.matches.length + '. Look under Matches.' : 'Nothing agreed on yet: wait for the others, or start again in another mood.') + '</p></div>') + '</div>' +
+    (left > 0 ? '<div class="dkeys"><button aria-label="No" data-dv="0">' + ico('close') + '</button><button aria-label="About it" data-dv="i">' + ico('info') + '</button><button aria-label="Yes" class="yes" data-dv="1">' + ico('heart') + '</button></div>' : '');
+}
+const deckCard = (t, i) => '<div class="dcard d' + i + '" data-id="' + esc(t.id) + '"><div class="dpic" style="' + bg2(t.poster, t.wide) + '"></div><span class="say yes">Yes</span><span class="say no">No</span><div class="words">' + svcTag(t) + '<div class="ti">' + esc(t.title) +
+  '</div><div class="ln">' + esc([t.year, (t.genres || []).slice(0, 2).join(' · '), num(t.imdb) ? 'IMDb ' + num(t.imdb).toFixed(1) : ''].filter(Boolean).join(' · ')) + '</div></div></div>';
+function nightMatches() {
+  if (!N || !N.on) return none('Titles two of you want come here');
+  if (!N.matches.length) return none('Nothing yet. A title comes here as soon as two of you say yes to it.');
+  return N.matches.map((t) => { picked.push(t); return '<div class="item tap" data-t="' + (picked.length - 1) + '"><img class="thumb" src="' + esc(t.poster) + '" alt=""><div class="grow"><div class="t">' + esc(t.title) + '</div><div class="s">' +
+    esc(t.all ? 'Everyone' : (t.names || []).join(' and ')) + ' · ' + esc([t.year, t.svc].filter(Boolean).join(' · ')) + '</div></div>' + chev + '</div>'; }).join('') +
+    '<div class="btns"><button class="btn" id="nend">' + ico('close') + 'End film night</button></div>';
+}
+async function nightAsk(args, first) {
+  const j = await call('night', q('who', WHO) + (args ? '&' + args : '')).catch(() => null);
+  if (!j || !j.ok) { if (j && j.line) toast(j.line); else if (first) toast("The TV didn't answer"); return null; }
+  if (j.deck) { deck = j.deck; deckAt = Math.min(j.seen || 0, deck.length); delete j.deck; }
+  const was = N ? N.matches && N.matches.length : 0;
+  N = Object.assign({ people: [], matches: [], count: 0 }, j);
+  if (N.on && deckAt > deck.length) deckAt = deck.length;
+  return { j, more: N.matches.length > was };
+}
+async function nightOpen() {
+  clearInterval(nightT);
+  await nightAsk('do=peek&deck=1', true);
+  if (page && page.id === 'night') drawPage('');
+  nightT = setInterval(async () => {
+    if (document.hidden || !page || page.id !== 'night' || !N || !N.on) return;
+    const before = JSON.stringify([N.on, N.people, N.matches.map((m) => m.id)]), at = N.at;
+    if (!(await nightAsk('do=peek')) || !page || page.id !== 'night') return;
+    if (N.at !== at || !deck.length) { await nightAsk('do=peek&deck=1'); return drawPage(''); }
+    if (JSON.stringify([N.on, N.people, N.matches.map((m) => m.id)]) === before) return;
+    if (!N.on) return drawPage('');
+    const w = document.querySelector('.panel .who'); if (w) { const d = document.createElement('div'); d.innerHTML = nightPage(); const nw = d.querySelector('.who'); if (nw) w.replaceWith(nw); }
+    matchesSaid();
+  }, 4000);
+}
+function nightWire(panel) {
+  panel.querySelectorAll('[data-nk],[data-nm]').forEach((b) => (b.onclick = () => { if (b.dataset.nk) nk = b.dataset.nk; else nm = b.dataset.nm; b.parentElement.querySelectorAll('.pick').forEach((x) => x.classList.toggle('on', x === b)); }));
+  const name = () => { const v = (panel.querySelector('#nname') || {}).value; if (v != null) store('metro-name', v.trim()); return q('name', (v || '').trim()); };
+  const start = panel.querySelector('#nstart'), join = panel.querySelector('#njoin'), end = panel.querySelector('#nend');
+  if (start) start.onclick = async () => { if (await busy(nightAsk('do=start&deck=1&' + q('kind', nk) + '&' + q('mood', nm) + '&' + name()))) drawPage(''); };
+  if (join) join.onclick = async () => { if (await busy(nightAsk('do=join&deck=1&' + name()))) drawPage(''); };
+  if (end) end.onclick = async () => { await nightAsk('do=end'); deck = []; deckAt = 0; page.at = 0; drawPage(''); };
+  const box = panel.querySelector('#deck');
+  if (box) deckWire(panel, box);
+}
+// the matches' chip and list, as they grow
+function matchesSaid() { if (!pivot || !page || page.id !== 'night' || !pivot.panels()[1]) return; if (spans[1]) spans[1].textContent = 'Matches' + (N.matches.length ? ' · ' + N.matches.length : ''); redrawPanel(1); }
+function deckWire(panel, box) {
+  const top = () => box.querySelector('.d0');
+  const vote = async (yes, el) => {
+    const t = deck[deckAt];
+    if (!t || !el) return;
+    deckAt++;
+    el.classList.add('gone'); el.classList.toggle('y', yes); el.classList.toggle('n', !yes);
+    el.style.transform = 'translate(' + (yes ? 130 : -130) + '%, 6%) rotate(' + (yes ? 16 : -16) + 'deg)';
+    setTimeout(() => { const at = panel.scrollTop; redrawPanel(0); panel.scrollTop = at; }, 260);
+    box.querySelectorAll('.dcard:not(.gone)').forEach((c) => { c.classList.toggle('d0', c.classList.contains('d1')); c.classList.toggle('d1', c.classList.contains('d2')); c.classList.remove('d2'); });
+    const r = await nightAsk('do=vote&' + q('id', t.id) + '&yes=' + (yes ? 1 : 0));
+    if (r && r.j.hit) sheet('<div class="hit"><div class="hpic" style="' + bg2(t.wide || t.backdrop, t.poster) + '"></div><div class="mid">You agree on this one</div><p class="sub">' + esc(t.title) + ' · ' + esc(((N.matches.find((m) => m.id === t.id) || {}).names || []).join(' and ')) +
+      '</p><div class="btns"><button class="btn primary" data-hw>' + ico('play') + 'Watch it</button><button class="btn" data-hk>Keep going</button></div></div>', (b) => {
+      b.querySelector('[data-hw]').onclick = () => { closeSheet(); act('play', q('id', t.id)); };
+      b.querySelector('[data-hk]').onclick = () => closeSheet();
+    });
+    if (r && r.more) matchesSaid();
+  };
+  panel.querySelectorAll('[data-dv]').forEach((b) => (b.onclick = () => (b.dataset.dv === 'i' ? deck[deckAt] && openTitle(deck[deckAt]) : vote(b.dataset.dv === '1', top()))));
+  let s = null;
+  box.addEventListener('pointerdown', (e) => { const el = top(); if (!el || !el.contains(e.target)) return; s = { x: e.clientX, y: e.clientY, t: performance.now(), el, dx: 0 }; el.style.transition = 'none'; try { box.setPointerCapture(e.pointerId); } catch (_) { } });
+  box.addEventListener('pointermove', (e) => { if (!s) return; s.dx = e.clientX - s.x; const dy = e.clientY - s.y;
+    s.el.style.transform = 'translate(' + s.dx + 'px,' + dy * .25 + 'px) rotate(' + s.dx / 22 + 'deg)';
+    s.el.style.setProperty('--y', Math.max(0, Math.min(1, s.dx / 110))); s.el.style.setProperty('--n', Math.max(0, Math.min(1, -s.dx / 110))); });
+  const up = () => { if (!s) return; const { el, dx, t } = s, v = dx / Math.max(1, performance.now() - t); s = null; el.style.transition = '';
+    if (Math.abs(dx) > box.clientWidth * .28 || (Math.abs(v) > .5 && Math.abs(dx) > 30)) return vote(dx > 0, el);
+    if (Math.abs(dx) < 6) { const d = deck[deckAt]; el.style.transform = ''; if (d) openTitle(d); return; }
+    el.style.transform = ''; el.style.setProperty('--y', 0); el.style.setProperty('--n', 0); };
+  box.addEventListener('pointerup', up); box.addEventListener('pointercancel', () => { if (s) { s.el.style.transition = ''; s.el.style.transform = ''; s = null; } });
+}
+
+/* ---------------------------------------------------------------- notes on the TV's resting screen */
+function memosPage() {
+  const l = S.notes_tv || [];
+  return '<div class="lead"><p class="sub">They stand on the TV while it rests, and at the top of Your day.</p></div><div class="nform"><textarea id="mtext" maxlength="140" rows="3" placeholder="Dinner is in the oven"></textarea>' +
+    '<div class="row"><input id="mby" maxlength="16" placeholder="From" autocomplete="off" value="' + esc(keptIn('metro-name')) + '"><button class="go" id="mgo">Put it up</button></div></div>' +
+    (l.length ? '<div class="sec">On the TV now</div>' + l.map((m) => '<div class="item"><div class="grow"><div class="t">' + esc(m.text) + '</div><div class="s">' + esc((m.by ? m.by + ' · ' : '') + ago(m.at)) + '</div></div><button class="ib" aria-label="Take it down" data-mrm="' + esc(m.id) + '">' + ico('close') + '</button></div>').join('') : '') +
+    '<p class="sub" style="margin:14px 4px 0">' + (l.length >= 3 ? 'Three at most: a new one takes the oldest down.' : '') + '</p>';
+}
+function memosWire(panel) {
+  const go = panel.querySelector('#mgo');
+  if (!go) return;
+  const took = (j) => { if (!j || !j.ok) return; S.notes_tv = j.notes || []; redrawPanel(0); };
+  go.onclick = async () => { const t = panel.querySelector('#mtext').value.trim(), by = panel.querySelector('#mby').value.trim(); if (!t) return toast('Write something first'); store('metro-name', by); const j = await act('notes', 'do=add&' + q('text', t) + '&' + q('by', by), true); if (j && j.ok) toast('On the TV'); took(j); };
+  panel.querySelectorAll('[data-mrm]').forEach((b) => (b.onclick = async () => took(await act('notes', 'do=delete&' + q('id', b.dataset.mrm), true))));
+}
+
+/* ---------------------------------------------------------------- wallpaper and style: the TV's and this app's */
+const seg = (list, on, attr) => '<div class="seg">' + list.map(([k, n]) => '<button class="pick' + (k === on ? ' on' : '') + '" data-' + attr + '="' + k + '">' + esc(n) + '</button>').join('') + '</div>';
+function stylePage() {
+  const s = S.style || {}, st = S.settings || {}, t = hm(Date.now()), [hh, mm] = t.split(':');
+  const clocks = { Large: '<b class="ck1">' + t + '</b>', Stacked: '<b class="ck2">' + hh + '<br>' + mm + '</b>', Small: '<b class="ck3">' + t + '</b>' };
+  return '<div class="sec">This app</div>' + seg([['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']], themeOf(), 'theme') +
+    '<div class="sec">Colour</div><div class="dots3">' + (s.colours || []).map((c) => '<button class="pick' + (c.name === s.on ? ' on' : '') + '" data-colour="' + esc(c.name) + '" style="--a:' + esc(c.a) + ';--b:' + esc(c.b) + ';--d:' + esc(c.c) + '"><i></i><span>' + esc(c.name === 'photo' ? 'Wallpaper' : c.name) + '</span></button>').join('') +
+    '</div><p class="sub note">The TV and this app wear the same one. Wallpaper follows the picture the TV rests on.</p>' +
+    '<div class="sec">What the remote is on</div><div class="dots1">' + (st.accents || []).map((a, i) => '<button class="pick' + (i === st.accent ? ' on' : '') + '" aria-label="' + esc(a.name) + '" data-accent="' + i + '" style="--c:' + (i === 0 ? '#fff' : esc(a.color)) + '"></button>').join('') + '</div>' +
+    '<div class="sec">The clock while the TV rests</div><div class="clocks3">' + Object.keys(clocks).map((k) => '<button class="pick' + (s.clock === k ? ' on' : '') + '" data-clock="' + k + '"><i>' + clocks[k] + '</i><span>' + k + '</span></button>').join('') + '</div>' +
+    '<div class="toggle" data-tint="' + (s.tint ? 1 : 0) + '" style="margin-top:10px"><div><div class="t">Coloured clock</div><div class="s">In the app\'s colour instead of white</div></div><div class="switch' + (s.tint ? ' on' : '') + '"></div></div>' +
+    '<div class="sec">Pictures while the TV rests</div>' + [['all', 'Everything', 'Places, nature and yours'], ['places', 'Places', 'Cities and coasts'], ['nature', 'Nature', 'Mountains, water and light'], ['yours', 'Yours', s.mine ? s.mine + ' from your phones' : 'None yet: send some from Photos']]
+      .map(([k, n, l]) => '<div class="item tap" data-photos="' + k + '"><span class="radio' + (s.photos === k ? ' on' : '') + '"></span><div class="grow"><div class="t">' + n + '</div><div class="s">' + esc(l) + '</div></div></div>').join('');
+}
+function styleWire(panel) {
+  panel.querySelectorAll('[data-theme]').forEach((b) => (b.onclick = () => { store('metro-theme', b.dataset.theme === 'auto' ? null : b.dataset.theme); const f = () => { applyTheme(); redrawPanel(0); }; document.startViewTransition && !CALM.matches ? document.startViewTransition(f) : f(); }));
+  const set = async (a) => { const j = await act('style', a, true); if (j && j.ok) { S.style = j; applyTheme(); redrawPanel(0); } };
+  panel.querySelectorAll('[data-colour]').forEach((b) => (b.onclick = () => { S.style.on = b.dataset.colour; applyTheme(); redrawPanel(0); set(q('colour', b.dataset.colour)); }));
+  panel.querySelectorAll('[data-clock]').forEach((b) => (b.onclick = () => set(q('clock', b.dataset.clock))));
+  panel.querySelectorAll('[data-photos]').forEach((b) => (b.onclick = () => set(q('photos', b.dataset.photos))));
+  panel.querySelectorAll('[data-tint]').forEach((b) => (b.onclick = () => set('tint=' + (b.dataset.tint === '1' ? 0 : 1))));
+}
+
+/* ---------------------------------------------------------------- how long the TV was watched */
+let U = null, uDay = 0;
+const spent = (ms) => { const m = Math.round(ms / 60000), h = Math.floor(m / 60); return h ? h + ' h' + (m % 60 ? ' ' + m % 60 + ' min' : '') : m + ' min'; };
+function usagePage() {
+  if (!U) return '<div class="skel" style="height:260px;margin-top:6px"></div>';
+  if (!U.allowed) return '<div class="lead"><div class="mid">See how long the TV was watched</div><p class="sub">Android keeps the time each app was on the screen. Metro needs your yes on the TV to read it, and it stays on the TV.</p></div><div class="btns"><button class="btn primary" id="uask">Ask on the TV</button></div>';
+  const l = U.days, d = l[uDay] || l[l.length - 1];
+  if (!d) return none('Nothing counted yet');
+  const most = Math.max(36e5, ...l.map((x) => x.ms)), top = Math.max(1, ...(d.uses || []).map((x) => x.ms)), full = l.filter((x) => x.ms > 0), avg = full.length ? full.reduce((a, x) => a + x.ms, 0) / full.length : 0;
+  const nameOf = (x) => { const k = dayIn(Date.now()); return x.date === k ? 'Today' : x.date === dayIn(Date.now() - 864e5) ? 'Yesterday' : new Date(x.date + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }); };
+  return '<div class="uhead"><div class="sub">' + esc(nameOf(d)) + '</div><div class="ubig">' + spent(d.ms) + '</div><div class="sub">' + [avg ? spent(avg) + ' a day this week' : '', d.own > 6e4 ? 'Metro itself ' + spent(d.own) + ', not counted' : ''].filter(Boolean).join(' · ') + '</div></div><div class="ubars">' + l.map((x, i) => '<button class="' + (x === d ? 'on' : '') + '" data-uday="' + i + '" aria-label="' + esc(nameOf(x) + ', ' + spent(x.ms)) + '"><i style="height:' +
+    Math.max(3, x.ms / most * 100).toFixed(1) + '%"></i><span>' + new Date(x.date + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'narrow' }) + '</span></button>').join('') + '</div><div style="height:16px"></div>' +
+    ((d.uses || []).map((x) => '<div class="item"><img class="uic" ' + iconAttr(x.pkg) + ' alt="" loading="lazy"><div class="grow"><div class="t">' + esc(x.name) + '</div><div class="ubar"><i style="width:' + Math.max(2, x.ms / top * 100).toFixed(1) + '%"></i></div></div><div class="r">' + spent(x.ms) + '</div></div>').join('') || none(d.own > 0 ? 'No app was open: only Metro was on' : 'Nothing watched that day'));
+}
+const iconAttr = (pkg) => (AWAY ? 'data-icon="' + esc(pkg) + '"' : 'src="/api/icon?' + auth() + '&pkg=' + encodeURIComponent(pkg) + '"');
+async function usageOpen(ask) {
+  const j = await busy(call('usage', ask ? 'ask=1' : '')).catch(() => null);
+  if (!j || !j.ok) return toast("The TV didn't answer");
+  U = j; uDay = Math.max(0, (j.days || []).length - 1);
+  if (ask && !j.allowed) toast('Turn Metro on in the list on the TV, then come back here', false, 5000);
+  if (page && page.id === 'usage') redrawPanel(0);
+}
+function usageWire(panel) {
+  const a = panel.querySelector('#uask'); if (a) a.onclick = () => usageOpen(true);
+  panel.querySelectorAll('[data-uday]').forEach((b) => (b.onclick = () => { uDay = +b.dataset.uday; redrawPanel(0); }));
+}
+
+/* ---------------------------------------------------------------- arranging: this Home, the TV's Home and its quick settings */
+let ARR = null;
+const LISTS = { home: 'this Home', apps: 'apps on the TV', rows: 'rows on the TV', tiles: 'quick settings' };
+const listOf = (what) => (what === 'home' ? (() => { const p = homePlan(), n = Object.fromEntries(CARDS); return [...p.order.filter((k) => !p.hidden.includes(k)), ...p.order.filter((k) => p.hidden.includes(k))].map((k) => ({ id: k, name: n[k], away: p.hidden.includes(k) })); })() : ARR && ARR[what]);
+function sorter(what) {
+  const l = listOf(what), said = { home: 'Drag to move a card. The eye puts it away or brings it back.', apps: 'The order of the apps row on Home.', rows: 'The order of the rows on the Home screen.', tiles: 'The order of the tiles in quick settings.' }[what];
+  if (!l) return '<div class="skel" style="height:300px;margin-top:6px"></div>';
+  return '<p class="sub note" style="margin-top:4px">' + said + '</p><div class="sorter" data-list="' + what + '">' + l.map((x) => '<div class="sit' + (x.away ? ' away' : '') + '" data-id="' + esc(x.id) + '"><span class="grip" data-grip>' + ico('grip') + '</span>' +
+    (what === 'apps' ? '<img class="uic" ' + iconAttr(x.id) + ' alt="" loading="lazy">' : '') + '<span class="grow ellip">' + esc(x.name) + '</span><button class="eye" aria-label="' + (x.away ? 'Bring back' : 'Put away') + '">' + ico(x.away ? 'eyeoff' : 'eye') + '</button></div>').join('') +
+    '</div><div class="btns"><button class="btn" data-reset="' + what + '">' + ico('refresh') + 'As it was at first</button></div>';
+}
+function saveList(what, box) {
+  const its = [...box.querySelectorAll('.sit')], order = its.map((x) => x.dataset.id), hidden = its.filter((x) => x.classList.contains('away')).map((x) => x.dataset.id);
+  if (what === 'home') return store(CARDS_KEY, JSON.stringify({ order, hidden }));
+  if (ARR) { const by = Object.fromEntries(ARR[what].map((x) => [x.id, x])); ARR[what] = order.map((id) => Object.assign({}, by[id], { away: hidden.includes(id) })); }
+  clearTimeout(saveList.t);
+  saveList.t = setTimeout(() => act('arrange', q('what', what) + '&' + q('order', order.join(',')) + '&' + q('hidden', hidden.join(',')), true), 500);
+}
+function sorterWire(panel) {
+  const box = panel.querySelector('.sorter');
+  const rs = panel.querySelector('[data-reset]');
+  if (rs) rs.onclick = async () => { const w = rs.dataset.reset; if (w === 'home') store(CARDS_KEY, null); else { const j = await act('arrange', q('what', w) + '&reset=1', true); if (j && j.ok) ARR = j; } redrawPanel(Object.keys(LISTS).indexOf(w)); toast('Back as it was'); };
+  if (!box) return;
+  const what = box.dataset.list;
+  box.querySelectorAll('.eye').forEach((b) => (b.onclick = () => { const it = b.closest('.sit'), away = it.classList.toggle('away'); b.innerHTML = ico(away ? 'eyeoff' : 'eye'); b.setAttribute('aria-label', away ? 'Bring back' : 'Put away'); saveList(what, box); }));
+  let s = null;
+  const step = () => {
+    if (!s) return;
+    // near the top or the foot of the page the list runs on by itself
+    const p = panel.getBoundingClientRect(), v = s.y < p.top + 90 ? -8 : s.y > innerHeight - 170 ? 8 : 0;
+    if (v) { const was = panel.scrollTop; panel.scrollTop += v; s.y0 -= panel.scrollTop - was; }
+    const h = s.el.offsetHeight + 2; let dy = s.y - s.y0;
+    for (;;) {
+      const next = s.el.nextElementSibling, prev = s.el.previousElementSibling;
+      if (dy > h * .55 && next) { slip(next, h); box.insertBefore(next, s.el); s.y0 += h; dy -= h; s.moved = true; }
+      else if (dy < -h * .55 && prev) { slip(prev, -h); box.insertBefore(prev, s.el.nextElementSibling); s.y0 -= h; dy += h; s.moved = true; }
+      else break;
+    }
+    s.el.style.transform = 'translateY(' + dy + 'px) scale(1.02)';
+    s.raf = requestAnimationFrame(step);
+  };
+  const slip = (el, by) => { el.style.transition = 'none'; el.style.transform = 'translateY(' + by + 'px)'; void el.offsetWidth; el.style.transition = ''; el.style.transform = ''; if (navigator.vibrate) navigator.vibrate(5); };
+  box.addEventListener('pointerdown', (e) => {
+    const g = e.target.closest('[data-grip]'); if (!g) return;
+    e.preventDefault();
+    s = { el: g.closest('.sit'), y0: e.clientY, y: e.clientY }; s.el.classList.add('lift');
+    try { box.setPointerCapture(e.pointerId); } catch (_) { }
+    s.raf = requestAnimationFrame(step);
+  });
+  box.addEventListener('pointermove', (e) => { if (s) s.y = e.clientY; });
+  const done = () => { if (!s) return; const { el, raf, moved } = s; s = null; cancelAnimationFrame(raf); el.classList.remove('lift'); el.style.transform = ''; if (moved) saveList(what, box); };
+  box.addEventListener('pointerup', done); box.addEventListener('pointercancel', done);
+}
+async function arrangeOpen() {
+  const j = await busy(call('arrange', '')).catch(() => null);
+  if (!j || !j.ok) return toast("The TV didn't answer: only this Home can be arranged now");
+  ARR = j;
+  if (page && page.id === 'arrange') [1, 2, 3].forEach((i) => redrawPanel(i));
+}
+
+/* ---------------------------------------------------------------- every page, in groups */
+const GROUPS = [['Every day', [['weather', 'sun', C.cyan], ['news', 'globe', C.crimson], ['money', 'coins', C.teal], ['calendar', 'cal', C.cobalt], ['dates', 'bell', C.magenta], ['clocks', 'clock', C.violet], ['verse', 'book', C.mauve]]],
+  ['Sport', [['bayern', 'trophy', C.red], ['cricket', 'trophy', C.emerald]]],
+  ['Watch and listen', [['films', 'film', C.crimson], ['night', 'heart', C.magenta], ['youtube', 'yt', C.ytred], ['radio', 'radio', C.orange]]],
+  ['The TV', [['remote', 'pad', C.cobalt], ['apps', 'grid', C.emerald], ['tvnotes', 'note', C.amber], ['photos', 'image', C.violet], ['timer', 'clock', C.orange], ['notes', 'bell', C.steel], ['usage', 'chart', C.teal], ['ac', 'power', C.cyan]]],
+  ['This app', [['style', 'palette', C.magenta], ['arrange', 'sliders', C.cobalt], ['settings', 'gear', C.steel], ['search', 'search', C.graphite]]]];
 function allSections() {
-  return SECTIONS.filter(([id]) => PAGES[id]).map(([id, icon]) => {
-    let panels = [];
-    try { panels = PAGES[id].items().map((it) => it[0]).filter(Boolean); } catch (e) { panels = []; }
-    return '<div class="sect"><div class="sectname tap" data-sect="' + esc(id) + '">' + ico(icon, 28) + '<span>' + esc(PAGES[id].name) + '</span></div>' +
-      (panels.length > 1 ? '<div class="sectpanels">' + panels.map((p) => '<span class="tap" data-sect="' + esc(id) + '" data-panel="' + esc(p) + '">' + esc(p) + '</span>').join('') + '</div>' : '') + '</div>';
-  }).join('');
+  return GROUPS.map(([g, l]) => '<div class="sec">' + g + '</div>' + l.filter(([id]) => PAGES[id]).map(([id, icon, c]) => {
+    let parts = [];
+    try { parts = PAGES[id].items().map((it) => it[0]).filter(Boolean); } catch (e) { }
+    return '<div class="item tap" data-sect="' + id + '"><span class="eic tone" style="--c:' + c + '">' + ico(icon) + '</span><div class="grow"><div class="t">' + esc(cap(PAGES[id].name)) + '</div>' + (parts.length > 1 ? '<div class="s ellip">' + esc(cap(parts.join(', '))) + '</div>' : '') + '</div></div>';
+  }).join('')).join('');
 }
 // a match being played, large: both sides' flags and scores, where it stands; a tap opens its live scorecard
 function liveCard(g) {
@@ -1027,7 +1223,7 @@ document.addEventListener('click', (e) => {
 function board(m) {
   if (!m.board) return '';
   const v = (x) => x == null ? '–' : n2(x);
-  return '<div class="sec">the dubai board · AED a gram</div><table class="tbl board"><tr class="hd"><td></td><td>morning</td><td>afternoon</td><td>evening</td><td>change</td></tr>' +
+  return '<div class="sec">The Dubai board · AED a gram</div><table class="tbl board"><tr class="hd"><td></td><td>morning</td><td>afternoon</td><td>evening</td><td>change</td></tr>' +
     m.board.map((r) => '<tr' + (r.karat === '22K' ? ' class="us"' : '') + '><td class="n">' + esc(r.karat) + '</td><td>' + v(r.morning) + '</td><td>' + v(r.afternoon) + '</td><td>' + v(r.evening) + '</td><td>' +
       (r.change == null ? '–' : (r.change >= 0 ? '▲ ' : '▼ ') + n2(Math.abs(r.change))) + '</td></tr>').join('') + '</table>';
 }
@@ -1078,7 +1274,7 @@ async function loadMatch() {
   page.freshBall = was && now && was.k !== now.k ? now.k : null;
   page.data = j;
   if (had && pivot && PAGES.match.items().length === pivot.panels().length) pivot.panels().forEach((_, i) => redrawPanel(i));
-  else drawPage(false);
+  else drawPage('');
 }
 const ballIco = '<svg class="mi" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7l4 3-1.5 5h-5L8 10z"/></svg>';
 function momentIcon(k) {
@@ -1092,7 +1288,7 @@ function matchHead(g, d) {
   const live = g.state === 'in';
   return '<div class="mhead"><div class="t-k">' + esc(g.league) + (d && d.venue ? ' · ' + esc(d.venue) : '') + '</div><div class="crests"><div>' + crest(g.home.logo, '') + '<span>' + esc(g.home.name) + '</span></div><div class="mscore">' +
     (g.state === 'pre' ? hm(g.start) : esc(g.home.score + '–' + g.away.score)) + '</div><div>' + crest(g.away.logo, '') + '<span>' + esc(g.away.name) + '</span></div></div><div class="mstate' + (live ? ' live' : '') + '">' +
-    esc(live ? 'live · ' + g.status : g.state === 'pre' ? dayOf(g.start) + ' · ' + when(g.start) : g.status) + '</div></div>';
+    esc(live ? 'live · ' + g.status : g.state === 'pre' ? when(g.start) : g.status) + '</div></div>';
 }
 function lineupList(l, logo) {
   if (!l) return none('Not named yet');
@@ -1225,7 +1421,7 @@ function matchItems() {
 }
 // a news story in full, as the TV's reader has it
 function storyPage(n) {
-  if (!page.data) setTimeout(async () => { const j = await act('story', q('id', n.id), true); if (page && page.id === 'story' && page.show === n && j) { page.data = j; drawPage(false); } }, 0);
+  if (!page.data) setTimeout(async () => { const j = await act('story', q('id', n.id), true); if (page && page.id === 'story' && page.show === n && j) { page.data = j; drawPage(''); } }, 0);
   const paras = (page.data && page.data.paras) || [];
   return (n.image ? '<div class="title-hero" style="' + bg(n.image) + '"></div>' : '<div style="height:30px"></div>') + '<div class="title-name" style="font-size:32px;line-height:1.12;margin-top:' + (n.image ? '-30px' : '0') + '">' + esc(n.title) + '</div>' +
     '<div class="sub" style="margin-top:8px">' + ago(n.at) + (n.by ? ' · ' + esc(n.by) : '') + '</div>' + (paras.length ? paras.map((p) => p.head ? '<div class="sec">' + esc(p.text) + '</div>' : '<p class="para">' + esc(p.text) + '</p>').join('') :
@@ -1240,7 +1436,7 @@ function hoursChart(hours) {
   const X = (i) => 10 + i * (340 / (h.length - 1)), Y = (t) => 78 - (t - lo) / span * 46;
   return '<svg class="chart" viewBox="0 0 360 120"><polyline points="' + h.map((x, i) => X(i).toFixed(1) + ',' + Y(x.temp).toFixed(1)).join(' ') + '" stroke-width="2"/>' +
     h.map((x, i) => (i % 2 === 0 ? '<text x="' + X(i) + '" y="' + (Y(x.temp) - 9) + '" text-anchor="middle">' + x.temp + '°</text><text x="' + X(i) + '" y="112" text-anchor="middle">' + esc(x.label) + '</text>' : '') +
-      '<circle cx="' + X(i) + '" cy="' + Y(x.temp) + '" r="2.5" fill="#fff" stroke="none"/>').join('') + '</svg>';
+      '<circle cx="' + X(i) + '" cy="' + Y(x.temp) + '" r="2.5" fill="currentColor" stroke="none"/>').join('') + '</svg>';
 }
 // this month as Windows Phone's calendar: today white, a day with something on it marked
 function month() {
@@ -1366,7 +1562,7 @@ function cityCards() {
 function cityNow(c) {
   return '<div class="ccard full" style="background:' + skyTone(c.sky, c.day) + '"><div class="ctop"><div><div class="cname">' + esc(c.city) + '</div><div class="cmeta">' + esc(localTime(c)) + ' there</div></div></div>' +
     '<div class="cnow"><div class="ctemp">' + c.temp + '°</div><div>' + ico(skyIcon(c.sky, c.day), 54) + '<div class="ccond">' + esc(String(c.condition || '').toLowerCase()) + '</div></div></div>' +
-    '<div class="cmeta" style="margin-top:6px">feels like ' + c.feels + '° · ' + c.high + '° / ' + c.low + '°' + (c.humidity != null ? ' · humidity ' + c.humidity + '%' : '') + '</div></div>' +
+    '<div class="cmeta" style="margin-top:6px">Feels like ' + c.feels + '° · ' + c.high + '° / ' + c.low + '°' + (c.humidity != null ? ' · humidity ' + c.humidity + '%' : '') + '</div></div>' +
     hoursChart(c.hours || []) + cityWeek(c, 3) + (c.at ? '<p class="sub" style="margin-top:12px">updated ' + ago(c.at) + '</p>' : '');
 }
 const cityHours = (c) => (c.hours || []).map((h) => '<div class="item">' + ico(skyIcon(h.sky, h.day)) + '<div class="grow"><div class="t">' + esc(h.label) + '</div>' +
@@ -1404,7 +1600,12 @@ const PAGES = {
       (S.germany.tables || []).map((t) => '<div style="height:18px"></div>' + table(t)).join('') : none('No Germany matches yet')],
     ['germany news', () => teamNews((S.teamNews || {}).germany)],
   ] },
-  all: { name: 'all sections', items: () => [['sections', allSections]] },
+  all: { name: 'everything', items: () => [['sections', allSections]] },
+  night: { name: 'film night', items: () => (N && N.on && N.people.some((p) => p.you) ? [['swipe', nightPage], ['matches' + (N.matches.length ? ' · ' + N.matches.length : ''), nightMatches]] : [['', nightPage]]) },
+  tvnotes: { name: 'notes on the TV', items: () => [['', memosPage]] },
+  style: { name: 'wallpaper and style', items: () => [['', stylePage]] },
+  usage: { name: 'screen time', items: () => [['', usagePage]] },
+  arrange: { name: 'arrange', items: () => Object.keys(LISTS).map((k) => [LISTS[k], () => sorter(k)]) },
   cricket: { name: 'cricket', items: () => [
     ['matches', () => { const g = S.cricket || []; if (!g.length) return none('No Sri Lanka or India matches in the next days');
       const live = g.filter(inPlay);
@@ -1436,7 +1637,7 @@ const PAGES = {
   ] },
   clocks: { name: 'clocks', items: () => [['world', () => (S.clocks || []).map((x) => '<div class="item"><div class="grow"><div class="t">' + esc(x.city) + '</div><div class="s">' + esc(x.day) +
     (x.city === 'Colombo' || x.city === 'Mumbai' ? ' · ' + (x.awake ? 'awake: a good time to call' : 'asleep') : '') + '</div></div><div class="r" style="font-weight:300;font-size:44px">' + x.time + '</div></div>').join('')]] },
-  verse: { name: 'verse', items: () => [['today', () => S.verse ? '<div class="verse">“' + esc(S.verse.text) + '”</div><div class="sub" style="margin-top:12px">' + esc(S.verse.ref) + ' · ' + esc(S.verse.version) + '</div>' : none('No verse yet')]] },
+  verse: { name: 'verse', items: () => [['today', () => S.verse ? '<div class="verse">“' + esc(S.verse.text) + '”</div><div class="sub" style="margin:14px 4px 0">' + esc(S.verse.ref) + ' · ' + esc(S.verse.version) + '</div>' : none('No verse yet')]] },
   notes: { name: 'notifications', items: () => [
     ['notifications', () => (S.notes || []).map((n) => '<div class="item">' + ico('bell') + '<div class="grow"><div class="s" style="text-transform:uppercase;letter-spacing:.08em;font-weight:600">' + esc(n.app) + ' · ' + hm(n.time) +
       '</div><div class="t">' + esc(n.title) + '</div><div class="s">' + esc(n.text) + '</div></div></div>').join('') || none("You're all caught up")],
@@ -1444,7 +1645,7 @@ const PAGES = {
       '<div class="keys" style="margin-top:18px">' + keyBtn('rew', 'back') + keyBtn('play', 'play') + keyBtn('ff', 'forward') + keyBtn('mute', 'mute') + '</div>' : none('Nothing playing')],
   ] },
   films: { name: 'films', items: () => [
-    ['search', () => '<div class="row" style="margin-top:4px"><input id="find" placeholder="any film or series" enterkeyhint="search" autocomplete="off"><button class="go" id="findgo">' + ico('search') + '</button></div>' +
+    ['search', () => '<div class="row" style="margin-top:4px"><input id="find" placeholder="Any film or series" enterkeyhint="search" autocomplete="off"><button class="go" id="findgo">' + ico('search') + '</button></div>' +
       '<p class="sub" id="findnote" style="margin-top:10px">Everything on JustWatch: where it streams in the UAE, or the VPN location that gets it.</p><div id="found"></div>'],
     ['trending', () => filmsWide(films().trending)],
     ['netflix', () => filmsRanked(films().netflix)],
@@ -1456,39 +1657,42 @@ const PAGES = {
   ] },
   radio: { name: 'radio', items: () => {
     const r = S.radio || { rows: [] };
-    const st = (s, c) => '<div class="item tap" data-radio="' + esc(s.id) + '">' + (s.logo ? '<img class="logo" src="' + esc(s.logo) + '" alt="" loading="lazy">' : '<div style="width:48px;height:48px;background:' + c + '"></div>') +
+    const st = (s, c) => '<div class="item tap" data-radio="' + esc(s.id) + '">' + (s.logo ? '<img class="logo" src="' + esc(s.logo) + '" alt="" loading="lazy">' : (/^snd\./.test(s.id) ? '<div class="mono" style="--c:' + c + '">' + ico(SND[s.id.slice(4)] || 'waves') + '</div>' : '<div class="mono" style="--c:' + c + '">' + esc(mono(s.name)) + '</div>')) +
       '<div class="grow"><div class="t">' + esc(s.name) + '</div><div class="s">' + esc(s.line) + '</div></div>' + (r.on === s.id ? '<div class="r" style="color:var(--accent)">' + ico('music') + '</div>' : '') + '</div>';
-    return [['on now', () => r.on ? '<div class="band" style="--c:' + C.orange + '"><div class="t-k">' + (r.playing ? 'on the TV now' : r.tuning ? 'tuning in' : 'paused') + '</div><div class="mid" style="margin-top:6px">' + esc(r.name) +
-      '</div><div class="sub" style="color:#fff">' + esc(r.song) + '</div></div><div class="btns"><button class="btn primary" data-radio-do="toggle">' + ico(r.playing ? 'stop' : 'play') + (r.playing ? 'Pause' : 'Play') +
-      '</button><button class="btn" data-radio-do="stop">' + ico('power') + 'Off</button></div>' : none('The radio is off. Pick a station: it plays on the TV.')],
+    const snd = S.sounds || [];
+    return [['on now', () => r.on ? '<div class="onair' + (r.playing ? ' live' : '') + '"><i class="shape">' + ico(/^snd\./.test(r.on) ? SND[r.on.slice(4)] || 'waves' : 'radio') + '</i><div class="mid">' + esc(r.name) +
+      '</div><div class="sub">' + esc(r.song || (r.playing ? 'On the TV now' : r.tuning ? 'Tuning in' : 'Paused')) + '</div></div><div class="btns"><button class="btn primary" data-radio-do="toggle">' + ico(r.playing ? 'stop' : 'play') + (r.playing ? 'Pause' : 'Play') +
+      '</button><button class="btn" data-radio-do="stop">' + ico('power') + 'Off</button></div>' : (snd.length ? '<div class="sec">Calm sounds</div><div class="quick">' + snd.map((x) => pill(SND[x.id.slice(4)] || 'waves', x.name, x.line, 'data-radio="' + esc(x.id) + '"')).join('') + '</div>' : '') +
+      (r.rows[0] ? '<div class="sec">Stations</div>' + r.rows[0].stations.slice(0, 5).map((s) => st(s, r.rows[0].color)).join('') : none('Pick a station: it plays on the TV'))],
+      ['sounds', () => snd.length ? '<p class="sub note" style="margin-top:4px">They play on the TV, round and round, until you turn them off.</p>' + snd.map((x) => st(x, C.cobalt)).join('') : none('The TV did not send its sounds')],
       ['youtube music', ytmPage]]
       .concat(r.rows.map((row) => [row.title.toLowerCase(), () => row.stations.map((s) => st(s, row.color)).join('')]));
   } },
   youtube: { name: 'youtube', items: () => [['latest', () => (S.videos || []).map((v) => '<div class="item tap" data-video="' + esc(v.id) + '"><img class="thumb" style="width:120px;height:68px" src="' + esc(v.pic) + '" alt="" loading="lazy"><div class="grow"><div class="t" style="font-size:16px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">' +
-    esc(v.title) + '</div><div class="s">' + esc(v.channel) + ' · ' + ago(v.at) + '</div></div></div>').join('') || none('No videos yet: add channels on the TV')]] },
+    esc(v.title) + '</div><div class="s ellip">' + esc(v.channel) + ' · ' + ago(v.at) + '</div></div></div>').join('') || none('No videos yet: add channels on the TV')]] },
   settings: { name: 'settings', items: () => {
     const st = S.settings || {};
     const tog = (k, t, s, on) => '<div class="toggle" data-set="' + k + '" data-on="' + (on ? 1 : 0) + '"><div><div class="t">' + t + '</div><div class="s">' + s + '</div></div><div class="switch' + (on ? ' on' : '') + '"></div></div>';
-    return [['metro', () => '<div class="sec">accent colour</div><div class="swatches">' + (st.accents || []).map((a, i) => '<div style="--c:' + (i === 0 ? '#fff' : a.color) + '" class="' + (i === st.accent ? 'on' : '') + '" data-accent="' + i + '"></div>').join('') + '</div>' +
-      '<p class="sub" style="margin-top:8px">' + esc(((st.accents || [])[st.accent] || {}).name || '') + ' · focus, the pivots and progress on the TV, and this app</p>' +
+    const way = (id, icon, c, t, l) => '<div class="item tap" data-sect="' + id + '"><span class="eic tone" style="--c:' + c + '">' + ico(icon) + '</span><div class="grow"><div class="t">' + t + '</div><div class="s">' + l + '</div></div></div>';
+    return [['metro', () => way('style', 'palette', C.magenta, 'Wallpaper and style', 'Light or dark, the colour, the resting clock and pictures') + way('arrange', 'sliders', C.cobalt, 'Arrange', 'This Home, the TV\'s apps and rows, quick settings') + '<div class="sec">On the TV</div>' +
       tog('alerts', 'match alerts', 'kick-off, goals and full time over any app; the score box', st.alerts) + tog('gold', 'gold alerts', 'each new Dubai gold rate over any app', st.gold) +
       tog('night', 'night mode', 'softer and calmer from 23:00 to 06:00', st.night)],
-    ['this tv', () => net() + '<div class="sec">the TV</div><div class="grid3">' + tileBtn('sleep', '', 'moonstar', 'TV sleep', '30 · 60 · 90 min', C.graphite) + tileBtn('quick', '', 'sliders', 'quick settings', 'on the TV', C.graphite) +
+    ['this TV', () => net() + '<div class="sec">the TV</div><div class="grid3">' + tileBtn('sleep', '', 'moonstar', 'TV sleep', '30 · 60 · 90 min', C.graphite) + tileBtn('quick', '', 'sliders', 'quick settings', 'on the TV', C.graphite) +
       tileBtn('open', 'what=Briefing', 'sun', 'briefing', 'on the TV', C.graphite) + '</div><div class="sec">this phone</div><p class="sub">Metro ' + esc(S.version || '') + ' on the TV · ' +
       (AWAY ? 'the app comes from ' + esc(location.host) + ', everything else from the TV, sealed, through the relay' : 'the app comes from the TV at ' + esc(location.host)) + '. With the TV off it shows what it said last.</p>'],
     ['anywhere', () => anywhere()]];
   } },
   remote: { name: 'remote', items: () => [
-    ['remote', () => tvPower() + '<div class="touch" id="touch">swipe to move · tap for OK</div><div class="pad">' +
+    ['remote', () => tvPower() + '<div class="touch" id="touch">Swipe to move, tap for OK</div><div class="pad">' +
       '<button class="blank"></button>' + padBtn('up') + '<button class="blank"></button>' + padBtn('left') + '<button class="ok" data-k="ok">OK</button>' + padBtn('right') +
       '<button class="blank"></button>' + padBtn('down') + '<button class="blank"></button></div><div class="keys">' +
-      keyBtn('back', 'back') + keyBtn('home', 'home') + '<button data-quick>' + ico('sliders') + 'quick</button>' + keyBtn('play', 'play') +
+      keyBtn('back', 'back') + keyBtn('home', 'home') + '<button data-quick>' + ico('sliders') + 'Quick</button>' + keyBtn('play', 'play') +
       keyBtn('voldown', 'vol −') + keyBtn('mute', 'mute') + keyBtn('volup', 'vol +') + keyBtn('ff', 'forward') + '</div>'],
     ['inputs', () => '<div class="grid3">' + tileBtn('input', 'port=1', 'hdmi', 'Streamer', 'HDMI 1', C.navy) + tileBtn('input', 'port=2', 'hdmi', 'mini PC', 'HDMI 2', C.navy) +
       tileBtn('input', 'port=3', 'hdmi', 'HDMI 3', 'Poseidon', C.navy) + tileBtn('sleep', '', 'moonstar', 'TV sleep', '30 · 60 · 90', C.graphite) + tileBtn('quick', '', 'sliders', 'quick settings', 'on the TV', C.graphite) +
       tileBtn('ac', '', 'power', 'air con', 'press', C.steel) + '</div>'],
-    ['send', () => field('search', 'search Metro on the TV', 'a film, a series or an app', 'q', 'search') + field('youtube', 'a YouTube link', 'paste it, and it plays on the TV', 'url', 'yt') +
-      field('alert', 'a message on the screen', 'over whatever is on', 'text', 'chat') + field('type', 'type on the TV', 'into whatever box is open', 'text', 'keyboard')],
+    ['send', () => field('search', 'Search on the TV', 'A film, a series or an app', 'q', 'search') + field('youtube', 'Play a YouTube link', 'Paste it here', 'url', 'yt') +
+      field('alert', 'Show a message', 'Over whatever is on', 'text', 'chat') + field('type', 'Type on the TV', 'Into the box that is open', 'text', 'keyboard')],
   ] },
   apps: { name: 'apps', items: () => [['on the tv', () => '<div class="apps">' + (S.apps || []).map((a) => '<div class="app" data-launch="' + esc(a.pkg) + '"><img ' + (AWAY ? 'data-icon="' + esc(a.pkg) + '"' : 'src="/api/icon?' + auth() + '&pkg=' +
     encodeURIComponent(a.pkg) + '"') + ' alt="" loading="lazy"><span>' + esc(a.label) + '</span></div>').join('') + '</div>' || none('No apps')]] },
@@ -1498,16 +1702,16 @@ const PAGES = {
     const mm = Math.floor(left / 60000), ss = Math.floor(left / 1000) % 60;
     return '<div class="big" id="tleft" data-end="' + (t.phase === 'Running' ? seen + t.left : 0) + '">' + mm + ':' + String(ss).padStart(2, '0') + '</div><div class="sub">' + esc((t.phase || 'Ready').toLowerCase()) + ' · on the TV</div>' +
       '<div class="btns"><button class="btn primary" data-timer="do=toggle">' + ico(t.phase === 'Running' ? 'stop' : 'play') + (t.phase === 'Running' ? 'Pause' : 'Start') + '</button><button class="btn" data-timer="do=reset">' + ico('refresh') + 'Reset</button></div>' +
-      '<div class="sec">start one</div><div class="grid3">' + [1, 5, 10, 15, 20, 30, 45, 60, 90].map((m) => '<div class="tilebtn" style="--c:' + C.amber + ';min-height:74px" data-timer="min=' + m + '"><div class="mid" style="font-size:28px">' + m + '</div><div class="s">min</div></div>').join('') + '</div>'; }]] },
+      '<div class="sec">start one</div><div class="grid3">' + [1, 5, 10, 15, 20, 30, 45, 60, 90].map((m) => '<div class="tilebtn" style="--c:var(--high);min-height:74px" data-timer="min=' + m + '"><div class="mid" style="font-size:28px">' + m + '</div><div class="s">min</div></div>').join('') + '</div>'; }]] },
   photos: { name: 'photos', items: () => [['send', () => '<div class="tilebtn" style="--c:' + C.magenta + ';min-height:190px;margin-top:4px" id="pick">' + ico('image') +
     '<div><div class="mid">choose photos</div><div class="s">they show full screen on the TV; Left and Right there go through them</div></div></div>' +
-    '<div class="toggle" id="keep" data-on="' + (keepOn() ? 1 : 0) + '"><div><div class="t">also on the screensaver</div><div class="s">they take turns with the photos of Dubai</div></div><div class="switch' + (keepOn() ? ' on' : '') + '"></div></div>' +
+    '<div class="toggle" id="keep" style="margin-top:10px" data-on="' + (keepOn() ? 1 : 0) + '"><div><div class="t">also on the screensaver</div><div class="s">they take turns with the photos of Dubai</div></div><div class="switch' + (keepOn() ? ' on' : '') + '"></div></div>' +
     '<input type="file" id="files" accept="image/*" multiple hidden><div id="sendlog" class="sub" style="margin-top:14px"></div>']] },
   ac: { name: 'air con', items: () => [
     ['press', () => '<div class="tilebtn" style="--c:' + C.steel + ';min-height:190px;margin-top:4px" data-act="ac">' + ico('power') + '<div><div class="mid">press</div><div class="s">' +
       'turns the AC on or off</div></div></div><p class="sub" style="margin-top:14px">One press turns it on or off: nothing can see which it is.</p>'],
     ['schedules', () => '<div id="sched" class="sub">asking the hub…</div><div id="slist"></div><div class="row"><input id="at" type="time" value="23:30"><select id="days">' +
-      '<option value="127">every day</option><option value="31">weekdays</option><option value="96">weekends</option></select><button class="go" id="add">add</button></div>' +
+      '<option value="127">Every day</option><option value="31">Weekdays</option><option value="96">Weekends</option></select><button class="go" id="add">Add</button></div>' +
       '<p class="sub" style="margin-top:12px">The hub presses at these times by itself, with the TV off too.</p>'],
   ] },
   title: { name: '', items: () => [['', () => titlePage(page.show)]] },
@@ -1522,7 +1726,7 @@ function titlePage(t) {
   setTimeout(() => where(t), 0);
   return '<div class="title-hero" style="' + bg(t.backdrop || t.wide) + '"></div><div class="title-name">' + esc(t.title) + '</div><div class="chips">' + meta.map((m) => '<span>' + esc(m) + '</span>').join('<span>·</span>') +
     (t.age ? '<span class="b">' + esc(t.age) + '</span>' : '') + (t.badges || []).map((b) => '<span class="b">' + esc(b) + '</span>').join('') + svcTag(t) + '</div>' +
-    '<p class="sub" style="color:rgba(255,255,255,.88);font-size:17px;margin-top:14px">' + esc(t.synopsis || 'No synopsis yet.') + '</p>' +
+    '<p class="sub" style="color:var(--text);font-size:17px;margin-top:14px">' + esc(t.synopsis || 'No synopsis yet.') + '</p>' +
     (t.cast && t.cast.length ? '<p class="sub">with ' + esc(t.cast.join(', ')) + '</p>' : '') + '<div id="where"></div><div class="btns">' +
     (t.svc ? '<button class="btn primary" data-play>' + ico('play') + 'Play on ' + esc(t.svc) + '</button>' : '') + '<button class="btn" data-show>' + ico('tv') + 'Show on TV</button>' +
     (t.trailer ? '<button class="btn" data-trailer>' + ico('yt') + 'Trailer on TV</button>' : '') + '</div>';
@@ -1537,65 +1741,167 @@ async function where(t) {
     : '<div class="vpn plain"><div class="t">' + esc(j.line) + '</div></div>';
 }
 
-/* ---------------------------------------------------------------- moving between Start and pages */
-function turnAway(then) {
-  const els = [...document.querySelectorAll('#startBody > .greet, #startBody > .hero, #startBody > .head, #tiles .tile, #startBody > .row-x')].filter((e) => e.getBoundingClientRect().bottom > 0 && e.getBoundingClientRect().top < innerHeight);
-  els.forEach((el, i) => { el.style.setProperty('--d', Math.min(i * 0.025, 0.25) + 's'); el.classList.add('out'); });
-  setTimeout(then, 230 + Math.min(els.length * 25, 250));
+/* ---------------------------------------------------------------- moving between Home and pages, as Android does */
+// From a card, the card grows into its page and Back puts it away into the card again (a container transform, drawn by
+// the browser's view transitions where it has them). From anywhere else the page comes in from the side with a fade,
+// and Back sends it the other way.
+const CALM = matchMedia('(prefers-reduced-motion: reduce)');
+let touched = null;      // what the finger last went down on, for the page that opens from it
+document.addEventListener('pointerdown', (e) => {
+  const el = e.target.closest && e.target.closest('#startBody [data-t], #startBody [data-card], #startBody .hcard');
+  touched = el && !el.classList.contains('wrow') ? { el, at: Date.now() } : null;
+}, { passive: true, capture: true });
+const seenOn = (el) => { if (!el || !el.isConnected) return false; const r = el.getBoundingClientRect(); return r.width > 40 && r.bottom > 90 && r.top < innerHeight - 90; };
+let vt = null;
+function morph(from, change, to) {
+  if (!document.startViewTransition || CALM.matches || !(from || to)) return false;
+  if (vt) { try { vt.skipTransition(); } catch (e) { } }
+  if (from) from.style.viewTransitionName = 'card';
+  document.documentElement.classList.add('morph');
+  const t = vt = document.startViewTransition(() => { if (from) from.style.viewTransitionName = ''; change(); const el = typeof to === 'function' ? to() : to; if (el) { el.style.viewTransitionName = 'card'; t.el = el; } });
+  t.finished.catch(() => { }).then(() => { if (t.el) t.el.style.viewTransitionName = ''; if (vt === t) { vt = null; document.documentElement.classList.remove('morph'); } });
+  return true;
 }
+let homeAt = 0;          // how far down Home was, to come back to
 function open(id, at, show) {
   if (!PAGES[id]) return;
   // a panel by its name ("scores"): its place now, else the first
   if (typeof at === 'string') { const i = PAGES[id].items().findIndex((it) => it[0] === at); at = i < 0 ? 0 : i; }
-  const go = () => { if (page) stack.push(page); page = { id, at: at || 0, show }; history.pushState({ p: id }, ''); drawPage(true); };
-  if (page) go(); else turnAway(go);
+  const from = !page && touched && Date.now() - touched.at < 1200 && seenOn(touched.el) ? touched.el : null;
+  touched = null;
+  if (!page) homeAt = scrollY;
+  const card = from && from.closest('[data-card]');
+  const go = (how) => () => { if (page) stack.push(page); page = { id, at: at || 0, show, from: from ? { card: card && card.dataset.card, t: from.dataset.t ? plainTitle(show) : '' } : null }; history.pushState({ p: id }, ''); drawPage(how); if (ENTER[id]) ENTER[id](); };
+  if (!from || !morph(from, go(''), $('#page'))) go('in')();
 }
+const plainTitle = (t) => (t && t.id ? String(t.id) : '');
 const openTitle = (t) => { if (t) open('title', 0, t); };
-function home() {
-  page = null; stack.length = 0;
-  $('#page').hidden = true; $('#start').hidden = false;
-  if (S) drawStart();
+function cardBack(f) {
+  if (!f) return null;
+  let el = document.querySelector('#tiles > [data-card="' + f.card + '"]');
+  if (f.t && el) el = [...el.querySelectorAll('[data-t]')].find((x) => plainTitle(picked[+x.dataset.t]) === f.t) || el;
+  else if (f.card === 'hero' && heroPv) el = heroPv.panel(heroPv.at).querySelector('.hcard') || el;
+  return seenOn(el) ? el : null;
+}
+function home(plain) {
+  const f = page && page.from;
+  const back = () => {
+    page = null; stack.length = 0; clearInterval(nightT);
+    $('#page').hidden = true; $('#start').hidden = false;
+    if (S) drawStart();
+    scrollTo(0, homeAt);
+  };
+  if (!plain && f && morph($('#page'), back, () => cardBack(f))) return;
+  back();
+  if (plain) return;
   const st = $('#start'); st.classList.remove('back-in'); void st.offsetWidth; st.classList.add('back-in');
 }
-window.onpopstate = () => {
+window.onpopstate = (e) => {
+  if (sheetUp) { closeSheet(true); if (page) history.pushState({ p: page.id }, ''); return; }
   if (!page) return;
-  if (stack.length) { page = stack.pop(); drawPage(true); } else home();
+  if (!(e.state && e.state.p)) stack.length = 0;   // all the way back: Home
+  // a phone that has already drawn the way back itself (its edge swipe): nothing on top of that
+  if (stack.length) { page = stack.pop(); drawPage(e.hasUAVisualTransition ? '' : 'out'); if (ENTER[page.id]) ENTER[page.id](); } else home(e.hasUAVisualTransition);
 };
 
-// a page: its names along the top and its items side by side, on Windows Phone's pivot
+/* ---------------------------------------------------------------- a sheet from the foot of the screen */
+let sheetUp = null;
+function sheet(html, wireIt) {
+  closeSheet(true);
+  const s = document.createElement('div');
+  s.className = 'sheet'; s.innerHTML = '<div class="scrim"></div><div class="sbody"><i class="grab"></i>' + html + '</div>';
+  document.body.appendChild(s); sheetUp = s;
+  s.querySelector('.scrim').onclick = () => closeSheet();
+  const b = s.querySelector('.sbody'); let y0 = null;
+  b.addEventListener('touchstart', (e) => { y0 = e.touches[0].clientY; b.style.transition = 'none'; }, { passive: true });
+  b.addEventListener('touchmove', (e) => { if (y0 != null) b.style.transform = 'translateY(' + Math.max(0, e.touches[0].clientY - y0) + 'px)'; }, { passive: true });
+  b.addEventListener('touchend', (e) => { const d = e.changedTouches[0].clientY - y0; y0 = null; b.style.transition = ''; b.style.transform = ''; if (d > 90) closeSheet(); });
+  void s.offsetWidth; s.classList.add('up');
+  if (wireIt) wireIt(b);
+}
+function closeSheet(now) { const s = sheetUp; sheetUp = null; if (!s) return; s.classList.remove('up'); setTimeout(() => s.remove(), now ? 0 : 300); }
+
+/* ---------------------------------------------------------------- what is playing, over the navigation bar */
+let nowSig = '';
+function drawNow() {
+  const el = $('#now'), p = S && S.playing, r = (S && S.radio) || {}, tvOn = !S || !S.tv || S.tv.on !== false;
+  const up = !!(p && p.title && (tvOn || r.on)) && !(page && (page.id === 'remote' || (page.id === 'radio' && r.on)));
+  document.body.classList.toggle('np', up);
+  el.classList.toggle('up', up);
+  const sig = up ? JSON.stringify([p, r.on]) : '';
+  if (sig === nowSig) return;
+  nowSig = sig;
+  if (!up) return;
+  el.innerHTML = '<i>' + ico(r.on ? 'radio' : 'music') + '</i><div class="grow"><div class="nt ellip">' + esc(p.title) + '</div><div class="ns ellip">' + esc([p.artist, p.app].filter(Boolean).join(' · ')) + '</div></div>' +
+    '<button aria-label="' + (p.playing ? 'Pause' : 'Play') + '" data-np="toggle">' + ico(p.playing ? 'pause' : 'play') + '</button>' + (r.on ? '<button aria-label="Stop" data-np="stop">' + ico('close') + '</button>' : '');
+}
+$('#now').onclick = async (e) => {
+  const b = e.target.closest('[data-np]'), r = (S && S.radio) || {};
+  if (!b) return open(r.on ? 'radio' : 'notes', r.on ? 0 : 'playing');
+  if (r.on) { await act('radio', q('do', b.dataset.np), true); if (b.dataset.np === 'stop') { S.radio.on = null; S.playing = null; drawNow(); } }
+  else await act('key', q('k', 'play'), true);
+  if (S.playing && b.dataset.np === 'toggle') { S.playing.playing = !S.playing.playing; drawNow(); }
+  setTimeout(live, 1200);
+};
+
+/* ---------------------------------------------------------------- the ink that spreads from a finger */
+const INKED = '.wc,.qs,.item.tap,.btn,.go,.pw,.chip,.dkind,.sbar,.toggle,.tilebtn,.rk,.crow,.news,.ccard.tap,.hcard,.flead,.card .art,.poster .art,.strip span,.pick,#now,.ib';
+let inkT = 0;
+document.addEventListener('pointerdown', (e) => {
+  if (CALM.matches || !e.target.closest) return;
+  const el = e.target.closest(INKED) || (e.target.closest('.card,.poster') || document.createElement('i')).querySelector('.art');
+  if (!el || e.target.closest('[data-grip],input,select')) return;
+  const x = e.clientX, y = e.clientY, id = e.pointerId;
+  let ink = null;
+  const make = () => { const r = el.getBoundingClientRect(), d = 2 * Math.hypot(Math.max(x - r.left, r.right - x), Math.max(y - r.top, r.bottom - y));
+    ink = document.createElement('i'); ink.className = 'ink'; ink.style.cssText = 'width:' + d + 'px;height:' + d + 'px;left:' + (x - r.left - d / 2) + 'px;top:' + (y - r.top - d / 2) + 'px'; el.appendChild(ink); };
+  clearTimeout(inkT); inkT = setTimeout(make, 90);
+  const off = (ev) => {
+    if (ev.type === 'pointermove') { if (ev.pointerId !== id || Math.hypot(ev.clientX - x, ev.clientY - y) < 9) return; }
+    else if (ev.type === 'pointerup' && !ink) { clearTimeout(inkT); make(); }
+    clearTimeout(inkT);
+    ['pointerup', 'pointercancel', 'pointermove'].forEach((n) => document.removeEventListener(n, off, true));
+    const k = ink; if (k) { k.classList.add('off'); setTimeout(() => k.remove(), 420); }
+  };
+  ['pointerup', 'pointercancel', 'pointermove'].forEach((n) => document.addEventListener(n, off, true));
+}, { passive: true });
+
+// a page: its name large over its parts, folding into the bar as the part scrolls
 let pivot = null, spans = [];
-function drawPage(enter) {
+const FOLDED = ['remote', 'search', 'match', 'city', 'night'];
+const ENTER = { night: () => nightOpen(), usage: () => { U = null; usageOpen(); }, arrange: () => arrangeOpen() };
+function fold() { const pn = page && pivot && pivot.panel(pivot.at), h = $('.phead'); if (!pn) return;
+  const tight = FOLDED.includes(page.id) || (h.classList.contains('flat') ? pn.scrollTop > 4 : pn.scrollTop > 28 && pn.scrollHeight - pn.clientHeight > 110);
+  h.classList.toggle('flat', tight); h.classList.toggle('raised', pn.scrollTop > 4); }
+function drawPage(how) {
   const p = PAGES[page.id];
   const items = p.items();
   $('#start').hidden = true; $('#page').hidden = false;
   const isTitle = page.id === 'title' || page.id === 'story';
-  $('#pano').textContent = isTitle ? '' : p.name;
-  $('#kicker').textContent = isTitle ? '' : 'METRO · ' + p.name.toUpperCase();
-  $('.phead').style.display = isTitle ? 'none' : '';
+  $('#kicker').textContent = $('#ptitle').textContent = isTitle ? '' : cap(p.name);
+  $('.phead').classList.toggle('over', isTitle);
+  $('.phead').classList.toggle('flat', FOLDED.includes(page.id));
+  $('#pact').hidden = !(page.id === 'title' || TV[page.id]);
   picked = []; games = []; storyList = [];
-  const n = items.length, loop = n > 1;
-  spans = isTitle ? [] : strip($('#strip'), items.map((it) => it[0]), loop);
+  const n = items.length;
+  spans = isTitle ? strip($('#strip'), []) : strip($('#strip'), items.map((it) => it[0]));
+  $('.pivots').hidden = spans.length < 2;
   const box = $('#panels');
   box.classList.add('pv');
-  box.classList.toggle('still', !enter);
   pivot = new Pivot(box, items.map((it) => safeDraw(it[1])), {
-    at: page.at,
-    onMove: (f, glide) => {
-      stripMove($('#strip'), spans, n, loop, f, glide);
-      const pano = $('#pano'), wrap = !glide && Math.abs(f - (pano.f || 0)) > 1.5;
-      pano.f = f;
-      pano.style.transition = glide || wrap ? GLIDE : 'none';
-      pano.style.transform = 'translate3d(' + (-f * 40) + 'px,0,0)';
-    },
+    at: page.at, ends: true,
+    onMove: (f) => stripMove($('#strip'), spans, Math.max(0, Math.min(n - 1, Math.round(f)))),
     // a glide can end after the page was left (Back straight after a swipe): nothing to mark then
-    onAt: (i) => { if (page) page.at = i; stripOn(spans, n, loop, i); },
-    onChange: (i) => { if (!page || !pivot) return; page.at = i; const pn = pivot.panel(i); if (pn) pn.scrollTop = pn.scrollTop; },
+    onAt: (i) => { if (page) page.at = i; stripOn(spans, n, false, i); },
+    onChange: (i) => { if (!page || !pivot) return; page.at = i; fold(); },
   });
-  stripOn(spans, n, loop, pivot.at);
+  stripOn(spans, n, false, pivot.at);
   spans.forEach((sp) => (sp.onclick = () => pivot.to(+sp.dataset.at)));
-  if (enter) { const pg = $('#page'); pg.classList.remove('in'); void pg.offsetWidth; pg.classList.add('in'); }
-  pivot.panels().forEach((pn) => { try { wire(pn); } catch (e) { console.error(e); } });
-  drawBar();
+  if (how === 'in' || how === 'out') { const pg = $('#page'); pg.classList.remove('in', 'out'); void pg.offsetWidth; pg.classList.add(how); }
+  if (how && how !== true) scrollTo(0, 0);
+  pivot.panels().forEach((pn) => { pn.addEventListener('scroll', () => pn === pivot.panel(pivot.at) && fold(), { passive: true }); try { wire(pn); } catch (e) { console.error(e); } });
+  fold();
+  drawBar(); drawNow();
   ticking();
 }
 function safeDraw(fn) {
@@ -1637,7 +1943,7 @@ function anywhere() {
     '<div><div class="mid">use Metro anywhere</div><div class="s" id="anys">the same app away from home, no VPN</div></div></a>' +
     '<p class="sub" style="margin-top:14px">It opens Metro\'s public page already paired, and copies the key. There: Share › Add to Home Screen, and use that one from now on, at home and away. ' +
     'The TV and the AC hub reach it through a public relay that only ever carries sealed messages.</p><div id="anyst" class="sub"></div>' +
-    '<div class="btns"><button class="btn" id="newkey">' + ico('key') + 'new key</button></div><p class="sub">A new key shuts out every phone paired before.</p>';
+    '<div class="btns"><button class="btn" id="newkey">' + ico('key') + 'New key</button></div><p class="sub">A new key shuts out every phone paired before.</p>';
 }
 // copied on the Wi-Fi too (where the phone's clipboard API isn't allowed: the page isn't https)
 function copyText(t) {
@@ -1747,6 +2053,9 @@ function wire(panel) {
       key(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up'));
     });
   }
+  if (page && page.id === 'night') nightWire(panel);
+  if (page && page.id === 'usage') usageWire(panel);
+  memosWire(panel); styleWire(panel); sorterWire(panel);
   if (panel.querySelector('#sched')) schedules();
   if (panel.querySelector('#dlist')) datesList();
   if (panel.querySelector('#dadd')) datesWire(panel);
@@ -1840,7 +2149,7 @@ async function datesList(j) {
   box.innerHTML = DATES.length ? DATES.map((d, i) => { const k = DKIND[d.kind] || DKIND.Other, at = day(d);
     return '<div class="item dateit" style="--dc:' + k[1] + '"><div class="dday"><div class="ddn">' + at.getDate() + '</div><div class="s">' + at.toLocaleDateString('en-GB', { month: 'short' }).toLowerCase() +
       '</div></div><div class="grow"><div class="t">' + esc(d.title) + '</div><div class="s">' + esc([d.words || 'gone by', d.about || k[0]].join(' · ')) +
-      '</div></div><button class="btn" data-drm="' + i + '">remove</button></div>'; }).join('')
+      '</div></div><button class="ib" aria-label="Remove" data-drm="' + i + '">' + ico('close') + '</button></div>'; }).join('')
     : none('No dates yet: add birthdays, renewals and bills in “add”, and the TV reminds you in time');
   box.querySelectorAll('[data-drm]').forEach((b) => (b.onclick = async () => {
     const d = DATES[+b.dataset.drm];
@@ -1891,28 +2200,26 @@ async function schedules(set) {
   items = j.items;
   head.textContent = "the hub's clock: " + j.now + (j.last ? ' · last: ' + j.last : '');
   box.innerHTML = items.length ? items.map((it, i) => '<div class="item"><div class="grow"><div class="t" style="font-size:34px;font-weight:300">' + it.at + '</div><div class="s">' + esc(it.said) +
-    '</div></div><button class="btn" data-rm="' + i + '">remove</button></div>').join('') : none('No times yet');
+    '</div></div><button class="ib" aria-label="Remove" data-rm="' + i + '">' + ico('close') + '</button></div>').join('') : none('No times yet');
   box.querySelectorAll('[data-rm]').forEach((b) => (b.onclick = () => save(items.filter((_, k) => k !== +b.dataset.rm))));
   $('#add').onclick = () => { const at = $('#at').value; if (at) save(items.concat([{ at, days: +$('#days').value }])); };
 }
 const save = (l) => schedules(l.map((i) => i.at.replace(':', '') + ':' + i.days).join(','));
 
-/* ---------------------------------------------------------------- the app bar: icons, no frames, spaced out */
+/* ---------------------------------------------------------------- the navigation bar */
 function drawBar() {
-  const b = (i, n, f, on) => '<button data-b="' + f + '"' + (on ? ' class="on"' : '') + '>' + ico(i) + '<span>' + n + '</span></button>';
-  const id = page && page.id;
-  $('#bar').innerHTML = page
-    ? b('back', 'back', 'back') + (id === 'title' || TV[id] ? b('tv', 'on TV', 'tv') : '') + b('pad', 'remote', 'remote', id === 'remote') + b('film', 'films', 'films', id === 'films') + b('refresh', 'refresh', 'refresh')
-    : b('pad', 'remote', 'remote') + b('film', 'films', 'films') + b('radio', 'radio', 'radio') + b('power', 'air con', 'ac') + b('gear', 'settings', 'settings');
+  const id = page ? page.id : '';
+  $('#bar').innerHTML = [['tv', 'Home', ''], ['pad', 'Remote', 'remote'], ['film', 'Films', 'films'], ['radio', 'Radio', 'radio'], ['power', 'Air con', 'ac']]
+    .map(([i, n, f]) => '<button data-b="' + f + '"' + (id === f ? ' class="on"' : '') + '><i>' + ico(i === 'tv' ? 'home' : i) + '</i><span>' + n + '</span></button>').join('');
   $('#bar').querySelectorAll('button').forEach((x) => (x.onclick = () => {
     const f = x.dataset.b;
-    if (f === 'back') history.back();
-    else if (f === 'tv') { if (id === 'title') act('show', q('id', page.show.id)); else act('open', q('what', TV[id])); }
-    else if (f === 'refresh') refreshNow();
+    if (!f) { if (page) history.go(-(stack.length + 1)); else scrollTo({ top: 0, behavior: 'smooth' }); }
     else if (page && page.id === f && pivot) pivot.to(0);
     else open(f, 0);
   }));
 }
+$('#pback').onclick = () => history.back();
+$('#pact').onclick = () => { if (!page) return; if (page.id === 'title') act('show', q('id', page.show.id)); else act('open', q('what', TV[page.id])); };
 
 /* ---------------------------------------------------------------- scores and team news from the internet, with the TV off */
 // ESPN as the TV reads it (it lets a page ask it straight): every game today in the big leagues and the men's
@@ -2354,7 +2661,7 @@ async function cloud() {
   if (!changed || Date.now() - seen < 300000) return;
   offline(true);
   if (!page) drawStart();
-  else if (pivot && !['remote', 'title', 'photos', 'films', 'settings', 'money', 'timer', 'apps', 'match', 'story'].includes(page.id)) pivot.panels().forEach((_, i) => redrawPanel(i));
+  else if (pivot && !STILL.concat(['match', 'story']).includes(page.id)) pivot.panels().forEach((_, i) => redrawPanel(i));
 }
 
 /* ---------------------------------------------------------------- pull to refresh */
@@ -2362,30 +2669,38 @@ async function cloud() {
 // asked for again (a match its match, anything else the TV's whole state), with the dots while it comes.
 function refreshNow() {
   if (page && page.id === 'match') return busy(loadMatch());
-  if (page && page.id === 'story') { page.data = null; return drawPage(false); }
+  if (page && page.id === 'story') { page.data = null; return drawPage(''); }
   lastSig = '';
   return busy(load()).then(() => { if (page && pivot) pivot.panels().forEach((_, i) => redrawPanel(i)); });
 }
 (() => {
   let y0 = null, x0 = 0, pulled = 0;
-  const pill = $('#pull');
+  const disc = $('#pull');
   const atTop = () => (page ? ((pivot && pivot.panel(pivot.at)) || {}).scrollTop || 0 : window.scrollY) <= 0;
-  const reset = () => { pulled = 0; pill.style.opacity = ''; pill.style.transform = ''; pill.classList.remove('ready'); };
+  const reset = () => { pulled = 0; disc.classList.add('off'); disc.style.opacity = ''; disc.style.transform = ''; };
   addEventListener('touchstart', (e) => {
     y0 = null;
-    if (e.touches.length !== 1 || !atTop() || !$('#gate').hidden || e.target.closest('.touch,.pad,.keys,input,textarea,select,#bar')) return;
-    y0 = e.touches[0].clientY; x0 = e.touches[0].clientX; pulled = 0;
+    if (e.touches.length !== 1 || !atTop() || !$('#gate').hidden || sheetUp || disc.classList.contains('spin') || e.target.closest('.touch,.pad,.keys,.deck,[data-grip],input,textarea,select,#bar,#now')) return;
+    y0 = e.touches[0].clientY; x0 = e.touches[0].clientX; pulled = 0; disc.classList.remove('off');
   }, { passive: true });
   addEventListener('touchmove', (e) => {
     if (y0 == null) return;
     const dy = e.touches[0].clientY - y0, dx = e.touches[0].clientX - x0;
     if (dy < 0 || Math.abs(dx) > Math.max(12, dy)) { y0 = null; reset(); return; }
     pulled = dy;
-    pill.style.opacity = Math.min(1, dy / 80);
-    pill.style.transform = 'translateY(' + Math.min(dy * 0.35, 36) + 'px)';
-    pill.classList.toggle('ready', dy > 90);
+    const p = Math.min(1, dy / 130);
+    disc.style.opacity = Math.min(1, dy / 50);
+    disc.style.transform = 'translateY(' + (-56 + Math.min(96, dy * .62)) + 'px)';
+    disc.style.setProperty('--p', p);
   }, { passive: true });
-  addEventListener('touchend', () => { if (y0 == null) return; const go = pulled > 90; y0 = null; reset(); if (go) refreshNow(); }, { passive: true });
+  addEventListener('touchend', () => {
+    if (y0 == null) return;
+    const go = pulled > 120; y0 = null; reset();
+    if (!go) return;
+    disc.classList.add('spin'); disc.style.setProperty('--p', .8);
+    const at = Date.now();
+    Promise.resolve(refreshNow()).catch(() => { }).then(() => setTimeout(() => { disc.classList.remove('spin'); reset(); }, Math.max(0, 600 - (Date.now() - at))));
+  }, { passive: true });
   addEventListener('touchcancel', () => { y0 = null; reset(); }, { passive: true });
 })();
 
@@ -2399,7 +2714,7 @@ const PAGE_WORDS = {
   dates: 'dates birthday birthdays anniversary renewal visa emirates id passport mulkiya registration insurance licence bill bills rent reminder reminders', clocks: 'clocks time world zones', verse: 'verse bible scripture',
   notes: 'notifications', films: 'films movies series shows netflix prime shahid top 10', radio: 'radio stations music listen', youtube: 'youtube videos',
   settings: 'settings accent colour color night alerts anywhere pair key', remote: 'remote keys inputs hdmi type power on off volume mute', apps: 'apps launch',
-  timer: 'timer countdown minutes', photos: 'photos pictures images send', ac: 'air con ac aircon cool schedules press',
+  timer: 'timer countdown minutes', night: 'film night swipe match together vote pick', tvnotes: 'notes note memo message leave', style: 'style theme dark light colour color wallpaper clock look', usage: 'screen time usage watched hours wellbeing', arrange: 'arrange order reorder hide move home rows apps tiles', photos: 'photos pictures images send', ac: 'air con ac aircon cool schedules press',
 };
 let everyList = [];
 function everything(words) {
@@ -2492,6 +2807,7 @@ async function live() {
   liveSig = sig;
   if (j.radio && S.radio) j.radio = Object.assign({}, S.radio, j.radio);
   Object.assign(S, j);
+  drawNow();
   if (first) return;
   if (!page) { redrawTiles(); drawStatus(); }
   else if (['radio', 'remote', 'timer', 'notes', 'ac'].includes(page.id) && pivot) redrawPanel(pivot.at);
@@ -2505,9 +2821,9 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) { if
 setInterval(() => {
   if (document.hidden) return;
   if (page && page.id === 'match' && page.show && page.show.state === 'in') return page.show.sport === 'Cricket' ? undefined : loadMatch();
-  if (!(page && ['remote', 'title', 'photos', 'films', 'settings', 'money', 'timer', 'apps', 'match', 'story'].includes(page.id))) load();
+  if (!(page && STILL.concat(['match', 'story']).includes(page.id))) load();
   cloud();
-  getFeeds().then((got) => { if (got && page && page.id === 'news' && pivot) drawPage(false); });
+  getFeeds().then((got) => { if (got && page && page.id === 'news' && pivot) drawPage(''); });
 }, 30000);
 setInterval(() => { if (!page && S) drawStatus(); }, 15000);
 // a live scorecard, ball by ball: every 10 s
@@ -2519,7 +2835,7 @@ if (AWAY) new MutationObserver(() => document.querySelectorAll('img[data-icon]:n
 })).observe(document.body, { childList: true, subtree: true });
 async function boot() {
   getFeeds();
-  if (AWAY) { if (!(await Relay.ready())) return pairGate(); Relay.fonts(); }
+  if (AWAY) { if (!(await Relay.ready())) return pairGate(); }
   const j = await call('hello', '', AWAY ? 9000 : 6000).catch(() => null);
   if (!j) { offline(true); setTimeout(load, 3000); cloud(); return; }
   if (j.need) { gate(); if (j.need === 'wait') toast(j.line); } else load();
@@ -2529,7 +2845,7 @@ async function boot() {
   try {
     const kept = (code || token || AWAY) && clean(JSON.parse(localStorage.getItem('metro-state') || 'null'));
     seen = +(localStorage.getItem('metro-seen') || 0);
-    if (kept) { S = kept; applyAccent(); drawStart(); }
+    if (kept) { S = kept; applyAccent(); drawStart(); $('#start').classList.add('back-in'); }
     else $('#startBody').innerHTML = '<div class="greet"><b class="skel" style="width:60%;height:40px;display:block"></b></div><div class="skel" style="margin-top:20px;aspect-ratio:16/10"></div>' +
       '<p class="sub" style="margin-top:16px">getting everything from the TV…</p>';
   } catch (e) { }
