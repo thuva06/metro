@@ -38,6 +38,7 @@ jobs:
         run: |
           mkdir -p site
           cp index.html app.js update.js app.css manifest.json icon-180.png icon-512.png .nojekyll site/
+          cp -r font site/
           node tools/feeds.mjs site/feeds.json
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
