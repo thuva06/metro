@@ -1,4 +1,4 @@
-/* Metro on the phone, as an app on a Pixel: Material's surfaces, light and dark, rounded cards in the TV's tones, chips for a page's
+/* Haven on the phone, as an app on a Pixel: Material's surfaces, light and dark, rounded cards in the TV's tones, chips for a page's
    parts, the navigation bar at the foot, and the Pixel's own type (Google Sans Flex, OFL). The rules of each part come
    first; the look (section "Material") is at the end. */
 @font-face { font-family: Pixel; src: url(font/text.ttf); font-weight: 400; font-display: swap; }
@@ -309,7 +309,7 @@ svg.chart polyline, svg.spark polyline { stroke: #fff; }
 .app img { width: 60px; height: 60px; background: var(--raised); }
 .app span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 
-/* ---------------------------------------------------------------- 1.3: Windows Phone's pivot, drawn by Metro */
+/* ---------------------------------------------------------------- 1.3: Windows Phone's pivot, drawn by Haven */
 .pv { overflow: hidden; touch-action: pan-y; position: relative; }
 .track { display: flex; height: 100%; will-change: transform; }
 #panels.pv { flex: 1; display: block; overflow: hidden; scroll-snap-type: none; }

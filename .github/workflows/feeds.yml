@@ -1,4 +1,4 @@
-# Metro's public page, published by this job: the app's files as they are, with feeds.json (the news and the money,
+# Haven's public page, published by this job: the app's files as they are, with feeds.json (the news and the money,
 # read by tools/feeds.mjs) made fresh every 20 minutes, so the app has them with the TV off.
 name: feeds
 

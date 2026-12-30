@@ -1,10 +1,10 @@
-// The news and the money for Metro's phone app, made every 20 minutes by GitHub Actions (.github/workflows/feeds.yml)
+// The news and the money for Haven's phone app, made every 20 minutes by GitHub Actions (.github/workflows/feeds.yml)
 // and published with the page as feeds.json: what the TV reads, for when it is off. The papers' feeds and the rates
 // page can't be read by a web page itself (they don't allow it), so this reads them and the page reads this.
 //   node tools/feeds.mjs <out file>
 import { writeFileSync } from 'node:fs';
 
-const UA = 'Mozilla/5.0 (Linux; Android 14) Metro';
+const UA = 'Mozilla/5.0 (Linux; Android 14) Haven';
 const text = async (u, ms = 15000) => {
   const r = await fetch(u, { headers: { 'User-Agent': UA, Accept: '*/*' }, redirect: 'follow', signal: AbortSignal.timeout(ms) });
   if (!r.ok) throw new Error(u + ' ' + r.status);

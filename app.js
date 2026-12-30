@@ -1,4 +1,4 @@
-// Metro on the phone. Everything comes from the TV (/api/state, every 30 s while open; kept on the phone, so it opens
+// Haven on the phone. Everything comes from the TV (/api/state, every 30 s while open; kept on the phone, so it opens
 // at once and still shows the last of it while the TV is off); the remote and the actions go back to the TV.
 // An Android app as a Pixel draws one: cards on Home in the order you like, a large title that folds into the bar as a
 // page scrolls, chips for a page's parts, a navigation bar, light and dark, in the colour the TV wears.
@@ -34,7 +34,7 @@ async function call(p, a, ms) {
   } finally { clearTimeout(t); }
 }
 /* ---------------------------------------------------------------- away from home: through the relay */
-// Served by the TV (port 8796), Metro talks to it straight. From its public address (thuva06.github.io/metro) it goes
+// Served by the TV (port 8796), Haven talks to it straight. From its public address (thuva06.github.io/metro) it goes
 // through a public MQTT broker instead, which only ever carries sealed messages (AES-GCM, with the key the TV made and
 // gave this phone once, at home): to the TV, and to the AC's hub, so the AC answers with the TV off. The broker also
 // keeps the last of what the TV knows, so the app opens with everything even when the TV is off.
@@ -83,7 +83,7 @@ const Relay = (() => {
     if (m) {
       history.replaceState(null, '', location.pathname + location.search);
       const had = kept('metro-key');
-      if (had !== m[1] && (!had || confirm('This link pairs Metro with a TV, in place of the one it is paired with now. Go on?'))) {
+      if (had !== m[1] && (!had || confirm('This link pairs Haven with a TV, in place of the one it is paired with now. Go on?'))) {
         fresh(); store('metro-key', m[1]);
         if (had) { location.replace(location.pathname + location.search); return false; }
       }
@@ -332,16 +332,16 @@ $('#codego').onclick = async () => {
   if (j.ok) { $('#gate').hidden = true; load(); }
   else toast(j.line || 'Not that one: look at the TV');
 };
-// away from home, unpaired: the key from Metro at home (its settings › anywhere opens this page with it, and copies it)
+// away from home, unpaired: the key from Haven at home (its settings › anywhere opens this page with it, and copies it)
 function pairGate() {
   const g = $('#gate');
   g.hidden = false;
-  g.innerHTML = '<h1 class="h1">Pair this phone</h1><p class="dim">At home, on the Wi-Fi, open Metro from the TV, then Settings › Anywhere › ' +
-    'Use Metro anywhere. It opens this page paired, and copies the key: if this page asks, paste it here.</p>' +
+  g.innerHTML = '<h1 class="h1">Pair this phone</h1><p class="dim">At home, on the Wi-Fi, open Haven from the TV, then Settings › Anywhere › ' +
+    'Use Haven anywhere. It opens this page paired, and copies the key: if this page asks, paste it here.</p>' +
     '<div class="row"><input id="key" placeholder="The key" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><button class="go" id="keygo">OK</button></div>' +
     (navigator.clipboard && navigator.clipboard.readText ? '<button class="btn" id="paste" style="margin-top:18px">' + ico('copy') + 'Paste the key</button>' : '');
   const go = async (k) => {
-    if (!Relay.take(k)) return toast("That isn't Metro's key");
+    if (!Relay.take(k)) return toast("That isn't Haven's key");
     g.hidden = true;
     toast('Paired · asking the TV…');
     boot();
@@ -544,7 +544,7 @@ function drawStatus() {
 // the TV's power row, on the remote: whether it is on and what it shows, and the key that turns it on or off
 function tvPower() {
   const tv = (S && S.tv) || {}, on = tv.on !== false, p = S && S.playing;
-  const what = on ? (p ? p.title + ' · ' + p.app : tv.away ? 'On another input' : tv.metro ? 'Metro on the screen' : '') : 'The Streamer wakes it';
+  const what = on ? (p ? p.title + ' · ' + p.app : tv.away ? 'On another input' : tv.metro ? 'Haven on the screen' : '') : 'The Streamer wakes it';
   return '<div class="tvpow' + (on ? '' : ' off') + '">' + ico(p && on ? 'music' : 'tv') + '<div class="grow"><div class="t">' + (on ? 'TV is on' : 'TV is off') + '</div>' +
     (what ? '<div class="s">' + esc(what) + '</div>' : '') + '</div><button class="pw' + (on ? '' : ' go') + '" data-power="' + (on ? 'off' : 'on') + '">' + ico('power') + (on ? 'Turn off' : 'Turn on') + '</button></div>';
 }
@@ -892,7 +892,7 @@ function drawStart() {
     '<div class="btns ends"><button class="btn" data-go="all">' + ico('list') + 'Everything</button><button class="btn" data-go="arrange">' + ico('sliders') + 'Arrange Home</button></div>';
   wireHome($('#startBody'));
   drawHero();
-  $('#foot').textContent = 'From your TV · Metro ' + (S.version || '') + (matchMedia('(display-mode: standalone)').matches || navigator.standalone ? '' : '. On an iPhone, Share › Add to Home Screen makes this an app.');
+  $('#foot').textContent = 'From your TV · Haven ' + (S.version || '') + (matchMedia('(display-mode: standalone)').matches || navigator.standalone ? '' : '. On an iPhone, Share › Add to Home Screen makes this an app.');
   drawBar(); drawNow();
 }
 
@@ -1094,21 +1094,21 @@ let U = null, uDay = 0;
 const spent = (ms) => { const m = Math.round(ms / 60000), h = Math.floor(m / 60); return h ? h + ' h' + (m % 60 ? ' ' + m % 60 + ' min' : '') : m + ' min'; };
 function usagePage() {
   if (!U) return '<div class="skel" style="height:260px;margin-top:6px"></div>';
-  if (!U.allowed) return '<div class="lead"><div class="mid">See how long the TV was watched</div><p class="sub">Android keeps the time each app was on the screen. Metro needs your yes on the TV to read it, and it stays on the TV.</p></div><div class="btns"><button class="btn primary" id="uask">Ask on the TV</button></div>';
+  if (!U.allowed) return '<div class="lead"><div class="mid">See how long the TV was watched</div><p class="sub">Android keeps the time each app was on the screen. Haven needs your yes on the TV to read it, and it stays on the TV.</p></div><div class="btns"><button class="btn primary" id="uask">Ask on the TV</button></div>';
   const l = U.days, d = l[uDay] || l[l.length - 1];
   if (!d) return none('Nothing counted yet');
   const most = Math.max(36e5, ...l.map((x) => x.ms)), top = Math.max(1, ...(d.uses || []).map((x) => x.ms)), full = l.filter((x) => x.ms > 0), avg = full.length ? full.reduce((a, x) => a + x.ms, 0) / full.length : 0;
   const nameOf = (x) => { const k = dayIn(Date.now()); return x.date === k ? 'Today' : x.date === dayIn(Date.now() - 864e5) ? 'Yesterday' : new Date(x.date + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }); };
-  return '<div class="uhead"><div class="sub">' + esc(nameOf(d)) + '</div><div class="ubig">' + spent(d.ms) + '</div><div class="sub">' + [avg ? spent(avg) + ' a day this week' : '', d.own > 6e4 ? 'Metro itself ' + spent(d.own) + ', not counted' : ''].filter(Boolean).join(' · ') + '</div></div><div class="ubars">' + l.map((x, i) => '<button class="' + (x === d ? 'on' : '') + '" data-uday="' + i + '" aria-label="' + esc(nameOf(x) + ', ' + spent(x.ms)) + '"><i style="height:' +
+  return '<div class="uhead"><div class="sub">' + esc(nameOf(d)) + '</div><div class="ubig">' + spent(d.ms) + '</div><div class="sub">' + [avg ? spent(avg) + ' a day this week' : '', d.own > 6e4 ? 'Haven itself ' + spent(d.own) + ', not counted' : ''].filter(Boolean).join(' · ') + '</div></div><div class="ubars">' + l.map((x, i) => '<button class="' + (x === d ? 'on' : '') + '" data-uday="' + i + '" aria-label="' + esc(nameOf(x) + ', ' + spent(x.ms)) + '"><i style="height:' +
     Math.max(3, x.ms / most * 100).toFixed(1) + '%"></i><span>' + new Date(x.date + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'narrow' }) + '</span></button>').join('') + '</div><div style="height:16px"></div>' +
-    ((d.uses || []).map((x) => '<div class="item"><img class="uic" ' + iconAttr(x.pkg) + ' alt="" loading="lazy"><div class="grow"><div class="t">' + esc(x.name) + '</div><div class="ubar"><i style="width:' + Math.max(2, x.ms / top * 100).toFixed(1) + '%"></i></div></div><div class="r">' + spent(x.ms) + '</div></div>').join('') || none(d.own > 0 ? 'No app was open: only Metro was on' : 'Nothing watched that day'));
+    ((d.uses || []).map((x) => '<div class="item"><img class="uic" ' + iconAttr(x.pkg) + ' alt="" loading="lazy"><div class="grow"><div class="t">' + esc(x.name) + '</div><div class="ubar"><i style="width:' + Math.max(2, x.ms / top * 100).toFixed(1) + '%"></i></div></div><div class="r">' + spent(x.ms) + '</div></div>').join('') || none(d.own > 0 ? 'No app was open: only Haven was on' : 'Nothing watched that day'));
 }
 const iconAttr = (pkg) => (AWAY ? 'data-icon="' + esc(pkg) + '"' : 'src="/api/icon?' + auth() + '&pkg=' + encodeURIComponent(pkg) + '"');
 async function usageOpen(ask) {
   const j = await busy(call('usage', ask ? 'ask=1' : '')).catch(() => null);
   if (!j || !j.ok) return toast("The TV didn't answer");
   U = j; uDay = Math.max(0, (j.days || []).length - 1);
-  if (ask && !j.allowed) toast('Turn Metro on in the list on the TV, then come back here', false, 5000);
+  if (ask && !j.allowed) toast('Turn Haven on in the list on the TV, then come back here', false, 5000);
   if (page && page.id === 'usage') redrawPanel(0);
 }
 function usageWire(panel) {
@@ -1515,7 +1515,7 @@ function newsItems() {
   return [['top stories', () => newsBy(null)]].concat(cats.map((c) => [c, () => newsBy(c)]));
 }
 
-/* ---------------------------------------------------------------- the news and the money from Metro's feeds job */
+/* ---------------------------------------------------------------- the news and the money from Haven's feeds job */
 // A GitHub job reads the papers and the rates every 20 minutes (as the TV does) and publishes them with the page as
 // feeds.json: the news page's sections always come from it; with the TV off, the top stories and the money too.
 let feeds = null, feedsAt = 0;
@@ -1674,11 +1674,11 @@ const PAGES = {
     const st = S.settings || {};
     const tog = (k, t, s, on) => '<div class="toggle" data-set="' + k + '" data-on="' + (on ? 1 : 0) + '"><div><div class="t">' + t + '</div><div class="s">' + s + '</div></div><div class="switch' + (on ? ' on' : '') + '"></div></div>';
     const way = (id, icon, c, t, l) => '<div class="item tap" data-sect="' + id + '"><span class="eic tone" style="--c:' + c + '">' + ico(icon) + '</span><div class="grow"><div class="t">' + t + '</div><div class="s">' + l + '</div></div></div>';
-    return [['metro', () => way('style', 'palette', C.magenta, 'Wallpaper and style', 'Light or dark, the colour, the resting clock and pictures') + way('arrange', 'sliders', C.cobalt, 'Arrange', 'This Home, the TV\'s apps and rows, quick settings') + '<div class="sec">On the TV</div>' +
+    return [['haven', () => way('style', 'palette', C.magenta, 'Wallpaper and style', 'Light or dark, the colour, the resting clock and pictures') + way('arrange', 'sliders', C.cobalt, 'Arrange', 'This Home, the TV\'s apps and rows, quick settings') + '<div class="sec">On the TV</div>' +
       tog('alerts', 'match alerts', 'kick-off, goals and full time over any app; the score box', st.alerts) + tog('gold', 'gold alerts', 'each new Dubai gold rate over any app', st.gold) +
       tog('night', 'night mode', 'softer and calmer from 23:00 to 06:00', st.night)],
     ['this TV', () => net() + '<div class="sec">the TV</div><div class="grid3">' + tileBtn('sleep', '', 'moonstar', 'TV sleep', '30 · 60 · 90 min', C.graphite) + tileBtn('quick', '', 'sliders', 'quick settings', 'on the TV', C.graphite) +
-      tileBtn('open', 'what=Briefing', 'sun', 'briefing', 'on the TV', C.graphite) + '</div><div class="sec">this phone</div><p class="sub">Metro ' + esc(S.version || '') + ' on the TV · ' +
+      tileBtn('open', 'what=Briefing', 'sun', 'briefing', 'on the TV', C.graphite) + '</div><div class="sec">this phone</div><p class="sub">Haven ' + esc(S.version || '') + ' on the TV · ' +
       (AWAY ? 'the app comes from ' + esc(location.host) + ', everything else from the TV, sealed, through the relay' : 'the app comes from the TV at ' + esc(location.host)) + '. With the TV off it shows what it said last.</p>'],
     ['anywhere', () => anywhere()]];
   } },
@@ -1933,15 +1933,15 @@ function ticking() {
 }
 
 /* ---------------------------------------------------------------- what a page's controls do */
-// Metro anywhere: on the Wi-Fi, the link that pairs this phone's public Metro; away, how it is connected
+// Haven anywhere: on the Wi-Fi, the link that pairs this phone's public Haven; away, how it is connected
 function anywhere() {
   if (AWAY) return '<div class="tilebtn" style="--c:' + C.cobalt + ';min-height:150px;margin-top:4px">' + ico('globe') + '<div><div class="mid">' + (Relay.on ? 'connected' : 'connecting…') +
     '</div><div class="s">through the relay (' + esc(Relay.via) + ')' + (seen ? ' · the TV last answered ' + ago(seen) : '') + '</div></div></div>' +
     '<p class="sub" style="margin-top:14px">Everything goes sealed with the key only the TV, the AC hub and this phone have: the relay passes on what it can\'t read. ' +
     'The AC goes to its hub straight, so it answers with the TV off.</p><div class="btns"><button class="btn" id="unpair">' + ico('key') + 'forget the key</button></div>';
   return '<a class="tilebtn" style="--c:' + C.cobalt + ';min-height:150px;margin-top:4px;display:flex;color:inherit;text-decoration:none" id="anyw" target="_blank" rel="noopener">' + ico('globe') +
-    '<div><div class="mid">use Metro anywhere</div><div class="s" id="anys">the same app away from home, no VPN</div></div></a>' +
-    '<p class="sub" style="margin-top:14px">It opens Metro\'s public page already paired, and copies the key. There: Share › Add to Home Screen, and use that one from now on, at home and away. ' +
+    '<div><div class="mid">use Haven anywhere</div><div class="s" id="anys">the same app away from home, no VPN</div></div></a>' +
+    '<p class="sub" style="margin-top:14px">It opens Haven\'s public page already paired, and copies the key. There: Share › Add to Home Screen, and use that one from now on, at home and away. ' +
     'The TV and the AC hub reach it through a public relay that only ever carries sealed messages.</p><div id="anyst" class="sub"></div>' +
     '<div class="btns"><button class="btn" id="newkey">' + ico('key') + 'New key</button></div><p class="sub">A new key shuts out every phone paired before.</p>';
 }
@@ -1962,7 +1962,7 @@ function wireAnywhere(panel) {
       if (!j || !j.ok) return;
       panel.querySelector('#anyst').textContent = j.key ? 'relay ' + (j.online ? 'connected' : 'starting') + ' · the AC hub ' + (j.hub ? 'has the key' : j.hubForeign ?
         'has another key: unplug it and plug it back in, and the TV gives it this one within five minutes' : 'gets the key when it next answers the TV') : 'not set up yet';
-      if (j.link) { any.href = j.link; k = j.key; panel.querySelector('#anys').textContent = 'opens Metro\'s public page, paired'; }
+      if (j.link) { any.href = j.link; k = j.key; panel.querySelector('#anys').textContent = 'opens Haven\'s public page, paired'; }
     };
     call('relay', 'peek=1').then(show, () => { });
     any.onclick = async (e) => {
@@ -2704,7 +2704,7 @@ function refreshNow() {
   addEventListener('touchcancel', () => { y0 = null; reset(); }, { passive: true });
 })();
 
-/* ---------------------------------------------------------------- search: everything Metro knows */
+/* ---------------------------------------------------------------- search: everything Haven knows */
 // As you type: the pages, the TV's apps, the games (Bayern's, Germany's, the cricket, today's), the news, the radio's
 // stations, the cities; then the TV's catalogue for films and series. Each answer does what it says.
 const PAGE_WORDS = {
@@ -2749,7 +2749,7 @@ function searchPage() {
   const r = recentSearches();
   return '<div class="row" style="margin-top:4px"><input id="every" type="search" placeholder="films, apps, teams, news, stations…" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false"></div>' +
     '<div id="everyout">' + (r.length ? '<div class="sec">lately</div><div class="chips">' + r.map((x) => '<button class="chip" data-again="' + esc(x) + '">' + esc(x) + '</button>').join('') + '</div>' :
-    '<p class="sub" style="margin-top:14px">Everything Metro knows: the pages, the TV\'s apps, the games, the news, the radio, the cities; and every film and series, with where it streams.</p>') + '</div>';
+    '<p class="sub" style="margin-top:14px">Everything Haven knows: the pages, the TV\'s apps, the games, the news, the radio, the cities; and every film and series, with where it streams.</p>') + '</div>';
 }
 function wireSearch(panel) {
   const input = panel.querySelector('#every');
