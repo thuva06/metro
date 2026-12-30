@@ -288,13 +288,14 @@ async function load() {
     shopSend();
     if (same) return;
     if (page && page.id === 'shopping') shopDraw();
+    if (page && page.id === 'reminders') remDraw();
     if (page) { if (!STILL.includes(page.id) && pivot) pivot.panels().forEach((_, i) => redrawPanel(i)); }
     else drawStart();
   } catch (e) { trouble(); if (fails === 1) setTimeout(load, 2500); if (!S) $('#startBody').innerHTML = '<p class="sub" style="margin-top:40px">' + (AWAY ? 'The TV didn\'t answer through the relay, and nothing is kept from it yet. Is it on?' : 'The TV didn\'t answer. Is it on, and this phone on the home Wi-Fi?') + '</p>'; }
 }
 // what a redraw depends on (not the clock, which ticks on its own)
 // pages with something being typed, dragged or picked: never drawn again under the finger
-const STILL = ['remote', 'title', 'photos', 'films', 'settings', 'money', 'timer', 'apps', 'night', 'tvnotes', 'style', 'usage', 'arrange', 'search', 'dates', 'shopping'];
+const STILL = ['remote', 'title', 'photos', 'films', 'settings', 'money', 'timer', 'apps', 'night', 'tvnotes', 'style', 'usage', 'arrange', 'search', 'dates', 'shopping', 'reminders'];
 let lastSig = '';
 function sigOf(j) { const c = Object.assign({}, j); delete c.now; delete c.clocks; delete c.timer; delete c.net; return JSON.stringify(c); }
 /* ---------------------------------------------------------------- the look: light or dark, in the TV's colour */
@@ -493,6 +494,8 @@ const I = {
   yt: '<path d="M2.5 17a24 24 0 0 1 0-10 2 2 0 0 1 1.4-1.4 49.6 49.6 0 0 1 16.2 0A2 2 0 0 1 21.5 7a24 24 0 0 1 0 10 2 2 0 0 1-1.4 1.4 49.6 49.6 0 0 1-16.2 0A2 2 0 0 1 2.5 17"/><path d="m10 15 5-3-5-3z"/>',
   chat: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22z"/>',
   hdmi: '<rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8M12 17v4"/>',
+  again: '<path d="m17 2 4 4-4 4M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v1a4 4 0 0 1-4 4H3"/>',
+  ring: '<path d="M10.268 21a2 2 0 0 0 3.464 0M22 8c0-2.3-.8-4.3-2-6M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326M4 2C2.8 3.7 2 5.7 2 8"/>',
   bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
   trophy: '<path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6M18 9h1.5a2.5 2.5 0 0 0 0-5H18M4 22h16M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22M18 2H6v7a6 6 0 0 0 12 0V2Z"/>',
   moonstar: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9ZM20 3v4M22 5h-4"/>',
@@ -769,7 +772,7 @@ function filmRow(key, title, note, l, kind, at) {
 /* ---------------------------------------------------------------- Home's cards */
 // One card for each thing, everything it has to say on it at once. The order, and which are put away, are this phone's
 // own (Arrange Home).
-const CARDS = [['quick', 'Quick settings'], ['hero', 'Highlights'], ['weather', 'Weather'], ['bayern', 'FC Bayern'], ['cricket', 'Cricket'], ['money', 'Money'], ['calendar', 'Calendar and dates'],
+const CARDS = [['quick', 'Quick settings'], ['hero', 'Highlights'], ['weather', 'Weather'], ['bayern', 'FC Bayern'], ['cricket', 'Cricket'], ['money', 'Money'], ['reminders', 'Reminders'], ['calendar', 'Calendar and dates'],
   ['trending', 'Trending'], ['night', 'Film night'], ['radio', 'Radio and sounds'], ['netflix', 'Netflix top 10'], ['news', 'News'], ['prime', 'Prime top 10'], ['clocks', 'World clocks'], ['shopping', 'Shopping list'], ['scores', 'Live scores'],
   ['fresh', 'New on your services'], ['tvnotes', 'Notes on the TV'], ['notes', 'Notifications'], ['youtube', 'YouTube'], ['series', 'Netflix series'], ['germany', 'Germany'], ['photos', 'Photos to the TV'],
   ['indian', 'Indian films'], ['verse', 'Verse of the day'], ['rated', 'Highly rated']];
@@ -840,6 +843,9 @@ const DRAW = {
       (n.image ? '<i style="' + bg(n.image) + '"></i>' : '') + '</div>').join('') + '</div>' : waiting('Getting the news'), { c: C.crimson }); },
   shopping: () => { const l = shopList().need;
     return cardOf('shopping', false, 'cart', 'Shopping list', l.length ? '<div class="wt two">' + esc(l.slice(0, 4).map((x) => x.text).join(', ')) + '</div><p class="wsoft">' + (l.length > 4 ? 'and ' + (l.length - 4) + ' more' : l.length === 1 ? '1 thing to get' : l.length + ' things to get') + '</p>' : waiting('Nothing to get. Add what the house needs'), { c: C.emerald }); },
+  reminders: () => { if (remOld()) return '';
+    const l = S.reminders || [], w = l.filter((r) => r.due), n = w[0] || l[0];
+    return cardOf('reminders', false, 'ring', w.length ? 'Reminder' : 'Reminders', n ? '<div class="wt two">' + esc(n.text) + '</div><p class="wsoft">' + esc(w.length ? n.was + (w.length > 1 ? ', and ' + (w.length - 1) + ' more' : '') : n.said) + '</p>' : waiting('The TV reminds you at the time you say'), { c: C.violet }); },
   tvnotes: () => { const l = S.notes_tv || [];
     return cardOf('tvnotes', false, 'note', 'Notes', l.length ? '<div class="wt two">' + esc(l[0].text) + '</div><p class="wsoft">' + esc((l[0].by ? l[0].by + ' · ' : '') + (l.length > 1 ? 'and ' + (l.length - 1) + ' more' : 'on the TV')) + '</p>' : waiting('Leave a note on the TV for whoever sits down next'), { c: C.amber }); },
   notes: () => { const l = S.notes || [];
@@ -922,7 +928,7 @@ function wireYtm(panel) {
   panel.querySelectorAll('[data-ytm]').forEach((b) => { press(b); b.onclick = () => act('ytm', q('list', b.dataset.ytm)); });
 }
 const SND = { rain: 'rain', sea: 'waves', fire: 'flame', stream: 'waves', wind: 'wind', night: 'moonstar', fan: 'fan', deep: 'waves' };
-const TV = { shopping: 'Shopping', style: 'Style', night: 'Night', usage: 'Usage', timer: 'Timer', apps: 'Apps', weather: 'Weather', bayern: 'Bayern', cricket: 'Sports', money: 'Money', news: 'Reader', calendar: 'Calendar', ac: 'Ac', clocks: 'Clocks', verse: 'Bible', notes: 'Notifications', radio: 'Music', city: 'Weather' };
+const TV = { shopping: 'Shopping', reminders: 'Reminders', style: 'Style', night: 'Night', usage: 'Usage', timer: 'Timer', apps: 'Apps', weather: 'Weather', bayern: 'Bayern', cricket: 'Sports', money: 'Money', news: 'Reader', calendar: 'Calendar', ac: 'Ac', clocks: 'Clocks', verse: 'Bible', notes: 'Notifications', radio: 'Music', city: 'Weather' };
 // a station with no logo: its number, or its first letters ("92", "R1", "VR")
 const mono = (n) => { const d = String(n).match(/\d{2,3}/); if (d) return d[0]; const w = String(n).split(/\s+/).filter(Boolean); return (w[1] && /^\d/.test(w[1]) ? w[0][0] + w[1][0] : w.length > 1 ? w[0][0] + w[1][0] : w[0].slice(0, 2)).toUpperCase(); };
 const none = (t, ic) => '<div class="none"><i>' + ico(ic || 'coffee') + '</i><p>' + esc(t) + '</p></div>';
@@ -1151,6 +1157,78 @@ function shopWire(panel) {
   };
 }
 
+/* ---------------------------------------------------------------- reminders */
+// Said by the TV at their time, over whatever is on. Written as one would say it ("medicine every day at 9 pm") the TV
+// works the time out; or a time is picked here. What has gone off waits, on the TV and here, until somebody ticks it off.
+// A TV that hasn't been updated yet knows nothing of them.
+const remOld = () => !!(S && S.version && !S.reminders);
+const EVERY = [['Once', 'Once'], ['Day', 'Every day'], ['Weekdays', 'Weekdays'], ['Week', 'Weekly']];
+const remForm = (r) => { const at = r && r.at ? new Date(r.at) : null, p = (n) => String(n).padStart(2, '0');
+  return '<form class="rform" data-rid="' + esc(r ? r.id : '') + '"><input class="rtext" maxlength="90" placeholder="Medicine every day at 9 pm" autocomplete="off" autocapitalize="sentences" enterkeyhint="done" value="' + esc(r ? r.text : '') + '">' +
+    '<div class="rwhen' + (r ? ' on' : '') + '"><div class="row"><input class="rtime" type="time" aria-label="Time" value="' + (at ? p(at.getHours()) + ':' + p(at.getMinutes()) : '') + '"><input class="rday" type="date" aria-label="Day" value="' + (at ? at.getFullYear() + '-' + p(at.getMonth() + 1) + '-' + p(at.getDate()) : '') + '"></div>' +
+    '<div class="seg">' + EVERY.map(([k, n]) => '<button type="button" class="pick' + (k === (r ? r.every : 'Once') ? ' on' : '') + '" data-revery="' + k + '">' + n + '</button>').join('') + '</div></div>' +
+    '<div class="row rgo">' + (r ? '<button type="button" class="btn" data-rdel="' + esc(r.id) + '">Remove</button>' : '<button type="button" class="btn" data-rwhen>Pick a time</button>') + '<button class="go wide">' + (r ? 'Keep' : 'Remind me') + '</button></div></form>'; };
+function remBody() {
+  const l = S.reminders || [], w = l.filter((r) => r.due), c = l.filter((r) => !r.due), now = Date.now();
+  return (w.length ? '<div class="sec">Now</div>' + w.map((r) => '<div class="item rnow"><div class="grow"><div class="t">' + esc(r.text) + '</div><div class="s">' + esc([r.was, r.by && 'from ' + r.by, r.again > now && 'again at ' + hm(r.again)].filter(Boolean).join(', ')) + '</div>' +
+      '<div class="row"><button class="go" data-rdone="' + esc(r.id) + '">Done</button><button class="btn" data-rlater="' + esc(r.id) + '" data-min="10">In 10 min</button><button class="btn" data-rlater="' + esc(r.id) + '" data-min="60">In an hour</button></div></div></div>').join('') : '') +
+    (c.length ? '<div class="sec">Coming</div>' + c.map((r) => '<div class="item tap" data-redit="' + esc(r.id) + '"><div class="rt">' + hm(r.at) + '</div><div class="grow"><div class="t">' + esc(r.text) + '</div><div class="s">' + esc([r.every === 'Once' ? whenDay(r.at) : r.said.replace(/ at .*$/, ''), r.by && 'from ' + r.by].filter(Boolean).join(', ')) + '</div></div>' + (r.every === 'Once' ? '' : '<i class="rrep">' + ico('again') + '</i>') + '</div>').join('') : '') +
+    (l.length ? '' : '<div class="none"><i>' + ico('ring') + '</i><p>Nothing to remember</p></div>') +
+    '<p class="sub note">They show on the TV over any app. If the TV is off, it tells you when it wakes.</p>';
+}
+const remPage = () => remOld() ? '<div class="none"><i>' + ico('ring') + '</i><p>Reminders come with Haven 4.4.<br>The TV has ' + esc(S.version) + ' for now.</p></div>' : remForm() + '<div id="rembody">' + remBody() + '</div>';
+function remDraw() {
+  const b = $('#rembody');
+  if (b) b.innerHTML = remBody();
+  else if (S && !page) drawStart();
+}
+const remTook = (j) => { if (!j || !j.ok) return false; S.reminders = j.reminders || []; remDraw(); return true; };
+async function remAdd(o) {
+  const j = await act('reminders', ['do=add', q('by', keptIn('metro-name'))].concat(Object.keys(o).filter((k) => o[k]).map((k) => q(k, o[k]))).join('&'), true);
+  if (!remTook(j)) return j;
+  // the newest of them says when: the TV has worked it out
+  const mine = (j.reminders || []).filter((r) => !r.due).find((r) => (o.id ? r.id === o.id : o.text.toLowerCase().includes(r.text.toLowerCase().slice(0, 12))));
+  toast(mine ? mine.said : 'The TV will remind you');
+  return j;
+}
+function remFormWire(f, done) {
+  const text = f.querySelector('.rtext'), when = f.querySelector('.rwhen'), time = f.querySelector('.rtime'), day = f.querySelector('.rday');
+  let every = (f.querySelector('.seg .on') || {}).dataset ? f.querySelector('.seg .on').dataset.revery : 'Once';
+  const show = () => { const p = f.querySelector('[data-rwhen]'); when.classList.add('on'); if (p) p.hidden = true;
+    if (!time.value) { const d = new Date(Date.now() + 36e5), z = (n) => String(n).padStart(2, '0'); time.value = z(d.getHours()) + ':00'; day.value = d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()); } };
+  const pick = f.querySelector('[data-rwhen]');
+  if (pick) pick.onclick = show;
+  const days = () => { day.style.display = every === 'Once' || every === 'Week' ? '' : 'none'; };
+  days();
+  f.querySelectorAll('[data-revery]').forEach((b) => (b.onclick = () => { every = b.dataset.revery; f.querySelectorAll('[data-revery]').forEach((x) => x.classList.toggle('on', x === b)); days(); }));
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const t = text.value.trim(), picked = when.classList.contains('on') && time.value;
+    if (!t) return toast('Write what to remind you of');
+    const j = await remAdd(picked ? { text: t, time: time.value, day: every === 'Once' || every === 'Week' ? day.value : '', every, id: f.dataset.rid } : { text: t });
+    if (!j) return;
+    if (!j.ok) { if (!picked) show(); return; }
+    text.value = ''; text.blur();
+    if (done) done(); else redrawPanel(0);
+  };
+}
+function remWire(panel) {
+  const b = panel.querySelector('#rembody');
+  if (!b) return;
+  remFormWire(panel.querySelector('.rform'));
+  b.onclick = async (e) => {
+    const done = e.target.closest('[data-rdone]'), later = e.target.closest('[data-rlater]'), edit = e.target.closest('[data-redit]');
+    if (done) { if (remTook(await act('reminders', 'do=done&' + q('id', done.dataset.rdone), true))) toast('Done'); return; }
+    if (later) { if (remTook(await act('reminders', 'do=later&' + q('id', later.dataset.rlater) + '&' + q('min', later.dataset.min), true))) toast('Again at ' + hm(Date.now() + later.dataset.min * 6e4)); return; }
+    if (!edit) return;
+    const r = (S.reminders || []).find((x) => x.id === edit.dataset.redit);
+    if (r) sheet('<div class="shead">Reminder</div>' + remForm(r), (s) => {
+      remFormWire(s.querySelector('.rform'), () => closeSheet());
+      s.querySelector('[data-rdel]').onclick = async () => { if (remTook(await act('reminders', 'do=delete&' + q('id', r.id), true))) { toast('The reminder is gone'); closeSheet(); } };
+    });
+  };
+}
+
 /* ---------------------------------------------------------------- wallpaper and style: the TV's and this app's */
 const seg = (list, on, attr) => '<div class="seg">' + list.map(([k, n]) => '<button class="pick' + (k === on ? ' on' : '') + '" data-' + attr + '="' + k + '">' + esc(n) + '</button>').join('') + '</div>';
 function stylePage() {
@@ -1262,7 +1340,7 @@ async function arrangeOpen() {
 }
 
 /* ---------------------------------------------------------------- every page, in groups */
-const GROUPS = [['Every day', [['weather', 'sun', C.cyan], ['news', 'globe', C.crimson], ['money', 'coins', C.teal], ['shopping', 'cart', C.emerald], ['calendar', 'cal', C.cobalt], ['dates', 'bell', C.magenta], ['clocks', 'clock', C.violet], ['verse', 'book', C.mauve]]],
+const GROUPS = [['Every day', [['weather', 'sun', C.cyan], ['news', 'globe', C.crimson], ['money', 'coins', C.teal], ['shopping', 'cart', C.emerald], ['reminders', 'ring', C.violet], ['calendar', 'cal', C.cobalt], ['dates', 'bell', C.magenta], ['clocks', 'clock', C.violet], ['verse', 'book', C.mauve]]],
   ['Sport', [['bayern', 'trophy', C.red], ['cricket', 'trophy', C.emerald]]],
   ['Watch and listen', [['films', 'film', C.crimson], ['night', 'heart', C.magenta], ['youtube', 'yt', C.ytred], ['radio', 'radio', C.orange]]],
   ['The TV', [['remote', 'pad', C.cobalt], ['apps', 'grid', C.emerald], ['tvnotes', 'note', C.amber], ['photos', 'image', C.violet], ['timer', 'clock', C.orange], ['notes', 'bell', C.steel], ['usage', 'chart', C.teal], ['ac', 'power', C.cyan]]],
@@ -1688,6 +1766,7 @@ const PAGES = {
   all: { name: 'everything', items: () => [['sections', allSections]] },
   night: { name: 'film night', items: () => (N && N.on && N.people.some((p) => p.you) ? [['swipe', nightPage], ['matches' + (N.matches.length ? ' · ' + N.matches.length : ''), nightMatches]] : [['', nightPage]]) },
   shopping: { name: 'shopping list', items: () => [['', shopPage]] },
+  reminders: { name: 'reminders', items: () => [['', remPage]] },
   tvnotes: { name: 'notes on the TV', items: () => [['', memosPage]] },
   style: { name: 'wallpaper and style', items: () => [['', stylePage]] },
   usage: { name: 'screen time', items: () => [['', usagePage]] },
@@ -2141,7 +2220,7 @@ function wire(panel) {
   }
   if (page && page.id === 'night') nightWire(panel);
   if (page && page.id === 'usage') usageWire(panel);
-  memosWire(panel); shopWire(panel); styleWire(panel); sorterWire(panel);
+  memosWire(panel); shopWire(panel); remWire(panel); styleWire(panel); sorterWire(panel);
   if (panel.querySelector('#sched')) schedules();
   if (panel.querySelector('#dlist')) datesList();
   if (panel.querySelector('#dadd')) datesWire(panel);
@@ -2797,7 +2876,7 @@ const PAGE_WORDS = {
   weather: 'weather forecast rain temperature hot humidity uv sunrise sunset', bayern: 'bayern football soccer bundesliga champions league germany table scorers',
   all: 'all sections everything pages menu list', cricket: 'cricket sri lanka india scores test odi t20 rankings scorecard', money: 'money rupee rupees lkr inr gold fuel petrol exchange rate convert dirham aed',
   news: 'news headlines stories', calendar: 'calendar holidays events month',
-  dates: 'dates birthday birthdays anniversary renewal visa emirates id passport mulkiya registration insurance licence bill bills rent reminder reminders', clocks: 'clocks time world zones', verse: 'verse bible scripture',
+  dates: 'dates birthday birthdays anniversary renewal visa emirates id passport mulkiya registration insurance licence bill bills rent', reminders: 'reminders reminder remind remember alarm medicine alert', clocks: 'clocks time world zones', verse: 'verse bible scripture',
   notes: 'notifications', films: 'films movies series shows netflix prime shahid top 10', radio: 'radio stations music listen', youtube: 'youtube videos',
   settings: 'settings accent colour color night alerts anywhere pair key', remote: 'remote keys inputs hdmi type power on off volume mute', apps: 'apps launch',
   timer: 'timer countdown minutes', night: 'film night swipe match together vote pick', tvnotes: 'notes note memo message leave', shopping: 'shopping list groceries buy market supermarket', style: 'style theme dark light colour color wallpaper clock look', usage: 'screen time usage watched hours wellbeing', arrange: 'arrange order reorder hide move home rows apps tiles', photos: 'photos pictures images send', ac: 'air con ac aircon cool schedules press',
@@ -2808,6 +2887,7 @@ function everything(words) {
   const out = [];
   const add = (g, t, s, ic, go) => { everyList.push(go); out.push({ g, t, s, ic, i: everyList.length - 1 }); };
   everyList = [];
+  if (!remOld() && /^(please )?(set (a )?)?remind(er)?\b.*\s\S/i.test(words)) add('reminder', words.replace(/^(please )?(set (a )?)?remind(er)?( me| us)?( to| for| about)?\s*/i, '').replace(/^./, (c) => c.toUpperCase()), 'the TV reminds you', 'ring', () => remAdd({ text: words }));
   Object.keys(PAGE_WORDS).filter((k) => PAGES[k] && (has(PAGES[k].name) || PAGE_WORDS[k].split(' ').some((x) => x.startsWith(w))))
     .slice(0, 5).forEach((k) => add('pages', PAGES[k].name, 'open', 'grid', () => open(k, 0)));
   (S.apps || []).filter((a) => has(a.label)).slice(0, 6).forEach((a) => add('apps on the TV', a.label, 'opens on the TV', 'tv', () => act('launch', q('pkg', a.pkg))));

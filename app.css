@@ -690,3 +690,9 @@ html { scrollbar-width: none; } html::-webkit-scrollbar { display: none; }
 .shi i { flex: none; width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--faint); display: grid; place-items: center; transition: background .2s, border-color .2s; } .shi i svg { width: 17px; height: 17px; stroke-width: 3; color: var(--on-accent); transform: scale(0); transition: transform .28s var(--spring); }
 .shi.got i { background: var(--accent); border-color: var(--accent); } .shi.got i svg { transform: none; } .shi span { flex: 1; min-width: 0; overflow-wrap: anywhere; } .shi.got span { color: var(--dim); text-decoration: line-through; } .shi small { color: var(--dim); font-size: 13px; }
 #shbody .chips { display: flex; flex-wrap: wrap; gap: 8px; overflow: visible; }
+
+/* reminders */
+.rform { display: flex; flex-direction: column; gap: 8px; margin: 14px 0 16px; } .rform .rtext { width: 100%; height: 56px; border: 0; border-radius: 28px; padding: 0 22px; background: var(--high); color: var(--text); font: inherit; font-size: 17px; outline: none; }
+.rwhen { display: none; flex-direction: column; gap: 8px; } .rwhen.on { display: flex; } .rwhen .row { margin: 0; } .rwhen input { flex: 1; min-width: 0; } .rgo { margin: 0; } .rgo .btn { margin: 0; flex: none; } .rgo .go { flex: 1; }
+.rt { flex: none; width: 72px; font-size: 21px; font-weight: 600; font-variant-numeric: tabular-nums; } .rrep { color: var(--dim); display: grid; } .rrep svg { width: 20px !important; height: 20px !important; }
+.rnow { background: var(--picked) !important; color: var(--on-picked); } .rnow .s { color: inherit; opacity: .8; } .rnow .row { margin-top: 12px; } .rnow .btn { margin: 0; background: color-mix(in srgb, currentColor 12%, transparent); color: inherit; }
