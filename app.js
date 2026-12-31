@@ -458,6 +458,8 @@ function press(el) {
 
 /* ---------------------------------------------------------------- glyphs (Lucide, ISC) */
 const I = {
+  thumbup: '<path d="M7 10v12M15 5.9 14 10h5.8a2 2 0 0 1 1.9 2.6l-2.3 8a2 2 0 0 1-1.9 1.4H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.8a2 2 0 0 0 1.8-1.1L12 2a3.1 3.1 0 0 1 3 3.9z"/>',
+  thumbdown: '<path d="M17 14V2M9 18.1 10 14H4.2a2 2 0 0 1-1.9-2.6l2.3-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.8a2 2 0 0 0-1.8 1.1L12 22a3.1 3.1 0 0 1-3-3.9z"/>',
   pause: '<path d="M8 5v14M16 5v14"/>', info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>', heart: '<path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7z"/>',
   grip: '<path d="M4 9h16M4 15h16"/>', eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/>', eyeoff: '<path d="M9.9 4.2A9 9 0 0 1 12 4c7 0 10 8 10 8a13 13 0 0 1-1.7 2.7M6.6 6.6A13.5 13.5 0 0 0 2 12s3 8 10 8a9.7 9.7 0 0 0 5.4-1.6M2 2l20 20M9.9 9.9a3 3 0 1 0 4.2 4.2"/>',
   coffee: '<path d="M10 2v2M14 2v2M6 2v2M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1"/>', palette: '<path d="M12 22a10 10 0 1 1 10-10c0 2.8-2.2 4-4 4h-2.5a2 2 0 0 0-1.5 3.3 1.7 1.7 0 0 1-1.3 2.7z"/><path d="M13.5 6.5h.01M17.5 10.5h.01M8.5 7.5h.01M6.5 12.5h.01"/>', chart: '<path d="M4 20V10M12 20V4M20 20v-7"/>',
@@ -773,8 +775,8 @@ function filmRow(key, title, note, l, kind, at) {
 // One card for each thing, everything it has to say on it at once. The order, and which are put away, are this phone's
 // own (Arrange Home).
 const CARDS = [['quick', 'Quick settings'], ['hero', 'Highlights'], ['weather', 'Weather'], ['bayern', 'FC Bayern'], ['cricket', 'Cricket'], ['money', 'Money'], ['reminders', 'Reminders'], ['calendar', 'Calendar and dates'],
-  ['trending', 'Trending'], ['night', 'Film night'], ['radio', 'Radio and sounds'], ['netflix', 'Netflix top 10'], ['news', 'News'], ['prime', 'Prime top 10'], ['clocks', 'World clocks'], ['shopping', 'Shopping list'], ['scores', 'Live scores'],
-  ['fresh', 'New on your services'], ['tvnotes', 'Notes on the TV'], ['notes', 'Notifications'], ['youtube', 'YouTube'], ['series', 'Netflix series'], ['germany', 'Germany'], ['photos', 'Photos to the TV'],
+  ['picks', 'Picked for you'], ['trending', 'Trending'], ['night', 'Film night'], ['radio', 'Radio and sounds'], ['netflix', 'Netflix top 10'], ['news', 'News'], ['prime', 'Prime top 10'], ['clocks', 'World clocks'], ['shopping', 'Shopping list'], ['scores', 'Live scores'],
+  ['fresh', 'New on your services'], ['mine', 'My list'], ['tvnotes', 'Notes on the TV'], ['notes', 'Notifications'], ['youtube', 'YouTube'], ['series', 'Netflix series'], ['germany', 'Germany'], ['photos', 'Photos to the TV'],
   ['indian', 'Indian films'], ['verse', 'Verse of the day'], ['rated', 'Highly rated']];
 const CARDS_KEY = 'metro-home';
 function homePlan() {
@@ -855,6 +857,8 @@ const DRAW = {
       '"></div><div class="n">' + esc(v.title) + '</div><div class="s ellip">' + esc(v.channel) + ' · ' + ago(v.at) + '</div></div>').join('') + '</div></section>' : ''; },
   photos: () => cardOf('photos', false, 'image', 'Photos', '<div class="wt">Show photos on the TV</div><p class="wsoft two">Full screen, straight from this phone</p>', { c: C.magenta }),
   verse: () => S.verse ? cardOf('verse', true, 'book', 'Verse of the day', '<p class="wverse">' + esc(/["“”]/.test(S.verse.text) ? S.verse.text : '“' + S.verse.text + '”') + '</p><p class="wsoft">' + esc(S.verse.ref) + '</p>', { c: C.mauve }) : '',
+  picks: () => filmRow('picks', 'Picked for you', 'From what you liked and watched', films().picks, 'wide', 'for you'),
+  mine: () => filmRow('mine', 'My list', 'The same as on the TV', films().mine, 'poster', 'my list'),
   trending: () => filmRow('trending', 'Trending', 'Netflix · Prime Video · Shahid', films().trending, 'wide', 'trending'),
   netflix: () => filmRow('netflix', 'Netflix top 10', 'Films in the UAE' + (films().netflixWeek ? ' · ' + films().netflixWeek : ' · weekly'), films().netflix, 'ranked', 'netflix'),
   prime: () => filmRow('prime', 'Prime top 10', 'Films in the UAE', films().prime, 'ranked', 'prime video'),
@@ -1812,6 +1816,8 @@ const PAGES = {
   films: { name: 'films', items: () => [
     ['search', () => '<div class="row" style="margin-top:4px"><input id="find" placeholder="Any film or series" enterkeyhint="search" autocomplete="off"><button class="go" id="findgo">' + ico('search') + '</button></div>' +
       '<p class="sub" id="findnote" style="margin-top:10px">Everything on JustWatch: where it streams in the UAE, or the VPN location that gets it.</p><div id="found"></div>'],
+    ['for you', () => (films().picks || []).length ? '<p class="sub" style="margin:4px 4px 16px">The TV learns from what you like, keep and play. Open a title to say what you think of it.</p><div class="gwide">' + films().picks.map(wideCard).join('') + '</div>' : none('Open a film or series and say what you think of it: the TV then picks more like it')],
+    ['my list', () => (films().mine || []).length ? filmsGrid(films().mine) : none('Open a title and tap My list to keep it here and on the TV')],
     ['trending', () => filmsWide(films().trending)],
     ['netflix', () => filmsRanked(films().netflix)],
     ['prime video', () => filmsRanked(films().prime)],
@@ -1894,7 +1900,27 @@ function titlePage(t) {
     '<p class="sub" style="color:var(--text);font-size:17px;margin-top:14px">' + esc(t.synopsis || 'No synopsis yet.') + '</p>' +
     (t.cast && t.cast.length ? '<p class="sub">with ' + esc(t.cast.join(', ')) + '</p>' : '') + '<div id="where"></div><div class="btns">' +
     (t.svc ? '<button class="btn primary" data-play>' + ico('play') + 'Play on ' + esc(t.svc) + '</button>' : '') + '<button class="btn" data-show>' + ico('tv') + 'Show on TV</button>' +
-    (t.trailer ? '<button class="btn" data-trailer>' + ico('yt') + 'Trailer on TV</button>' : '') + '</div>';
+    (t.trailer ? '<button class="btn" data-trailer>' + ico('yt') + 'Trailer on TV</button>' : '') + (films().mine ? '<button class="btn" data-mine>' + ico(onList(t) ? 'check' : 'plus') + 'My list</button>' : '') + '</div>' +
+    // (a TV with an older Haven doesn't know what to do with an opinion: it isn't asked for one)
+    (films().picks ? '<div class="sec">What did you think?</div><div class="seg say">' + SAYS.map(([k, icon, name]) => '<button data-say="' + k + '"' + (t.said === k ? ' class="on"' : '') + '>' + ico(icon) + name + '</button>').join('') + '</div>' : '');
+}
+const SAYS = [['liked', 'thumbup', 'Liked it'], ['seen', 'eye', 'Seen it'], ['not', 'thumbdown', 'Not for us']];
+const onList = (t) => (films().mine || []).some((x) => x.id === t.id);
+// what was said stands on the page at once, and in every list this title is in
+async function sayOf(panel, t, k) {
+  const j = await act('taste', q('id', t.id) + '&' + q('say', k));
+  if (!j || !j.ok) return;
+  t.said = j.said;
+  Object.values(films()).forEach((l) => Array.isArray(l) && l.forEach((x) => { if (x.id === t.id) x.said = j.said; }));
+  panel.querySelectorAll('[data-say]').forEach((b) => b.classList.toggle('on', b.dataset.say === j.said));
+  setTimeout(load, 2500);
+}
+async function toMine(b, t) {
+  const j = await act('list', q('id', t.id));
+  if (!j || !j.ok) return;
+  const f = films(); f.mine = j.on ? [t].concat(f.mine || []) : (f.mine || []).filter((x) => x.id !== t.id);
+  b.innerHTML = ico(j.on ? 'check' : 'plus') + 'My list';
+  setTimeout(load, 1500);
 }
 async function where(t) {
   if (t.svc) return;
@@ -2174,6 +2200,8 @@ function wire(panel) {
   const t = page && page.show;
   panel.querySelectorAll('[data-play]').forEach((b) => (b.onclick = () => act('play', q('id', t.id))));
   panel.querySelectorAll('[data-show]').forEach((b) => (b.onclick = () => act('show', q('id', t.id))));
+  panel.querySelectorAll('[data-say]').forEach((b) => (b.onclick = () => sayOf(panel, t, b.dataset.say)));
+  panel.querySelectorAll('[data-mine]').forEach((b) => (b.onclick = () => toMine(b, t)));
   panel.querySelectorAll('[data-trailer]').forEach((b) => (b.onclick = () => act('youtube', q('url', 'https://www.youtube.com/watch?v=' + t.trailer))));
   panel.querySelectorAll('[data-radio]').forEach((b) => (b.onclick = async () => { await act('radio', q('id', b.dataset.radio)); setTimeout(load, 2500); }));
   panel.querySelectorAll('[data-sect]').forEach((b) => { press(b); b.onclick = () => open(b.dataset.sect, b.dataset.panel || 0); });
