@@ -1060,7 +1060,7 @@ function deckWire(panel, box) {
   box.addEventListener('pointerup', up); box.addEventListener('pointercancel', () => { if (s) { s.el.style.transition = ''; s.el.style.transform = ''; s = null; } });
 }
 
-/* ---------------------------------------------------------------- notes on the TV's resting screen */
+/* ---------------------------------------------------------------- notes on the TV's screensaver */
 function memosPage() {
   const l = S.notes_tv || [];
   return '<div class="lead"><p class="sub">They stand on the TV while it rests, and at the top of Your day.</p></div><div class="nform"><textarea id="mtext" maxlength="140" rows="3" placeholder="Dinner is in the oven"></textarea>' +
@@ -1839,7 +1839,7 @@ const PAGES = {
     const st = S.settings || {};
     const tog = (k, t, s, on) => '<div class="toggle" data-set="' + k + '" data-on="' + (on ? 1 : 0) + '"><div><div class="t">' + t + '</div><div class="s">' + s + '</div></div><div class="switch' + (on ? ' on' : '') + '"></div></div>';
     const way = (id, icon, c, t, l) => '<div class="item tap" data-sect="' + id + '"><span class="eic tone" style="--c:' + c + '">' + ico(icon) + '</span><div class="grow"><div class="t">' + t + '</div><div class="s">' + l + '</div></div></div>';
-    return [['haven', () => way('style', 'palette', C.magenta, 'Wallpaper and style', 'Light or dark, the colour, the resting clock and pictures') + way('arrange', 'sliders', C.cobalt, 'Arrange', 'This Home, the TV\'s apps and rows, quick settings') + '<div class="sec">On the TV</div>' +
+    return [['haven', () => way('style', 'palette', C.magenta, 'Wallpaper and style', 'Light or dark, the colour, the screensaver\'s clock and pictures') + way('arrange', 'sliders', C.cobalt, 'Arrange', 'This Home, the TV\'s apps and rows, quick settings') + '<div class="sec">On the TV</div>' +
       tog('alerts', 'match alerts', 'kick-off, goals and full time over any app; the score box', st.alerts) + tog('gold', 'gold alerts', 'each new Dubai gold rate over any app', st.gold) +
       tog('night', 'night mode', 'softer and calmer from 23:00 to 06:00', st.night)],
     ['this TV', () => net() + '<div class="sec">the TV</div><div class="grid3">' + tileBtn('sleep', '', 'moonstar', 'TV sleep', '30 · 60 · 90 min', C.graphite) + tileBtn('quick', '', 'sliders', 'quick settings', 'on the TV', C.graphite) +
