@@ -329,19 +329,33 @@ function gate() {
   if (AWAY) return pairGate();
   $('#gate').hidden = false; call('hello').catch(() => {}); setTimeout(() => $('#code').focus(), 300);
 }
-$('#codego').onclick = async () => {
-  code = $('#code').value.trim();
-  const j = await call('hello').catch(() => ({}));
-  if (j.ok) { $('#gate').hidden = true; load(); }
-  else toast(j.line || 'Not that one: look at the TV');
-};
+// the four digits stand in cells of their own; the fourth sends them
+(() => {
+  const inp = $('#code'), cells = inp.parentNode, say = $('#gsay');
+  const draw = () => {
+    const v = inp.value, on = document.activeElement === inp;
+    cells.querySelectorAll('i').forEach((c, i) => { c.textContent = v[i] || ''; c.className = (v[i] ? 'in' : '') + (on && i === Math.min(v.length, 3) ? ' at' : ''); });
+  };
+  inp.onfocus = inp.onblur = draw;
+  inp.oninput = async () => {
+    inp.value = inp.value.replace(/\D/g, '').slice(0, 4); draw();
+    if (inp.value.length < 4) { if (inp.value) say.textContent = ''; return; }
+    code = inp.value; inp.disabled = true; say.textContent = 'Asking the TV…';
+    const j = await call('hello').catch(() => null);
+    inp.disabled = false;
+    if (j && j.ok) { say.textContent = ''; $('#gate').hidden = true; load(); return; }
+    say.textContent = !j ? "The TV doesn't answer. Is it on, and on the same Wi-Fi?" : j.line || 'Not that one. Look at the TV again.';
+    cells.classList.remove('no'); void cells.offsetWidth; cells.classList.add('no');
+    inp.value = ''; inp.focus(); draw();
+  };
+})();
 // away from home, unpaired: the key from Haven at home (its settings › anywhere opens this page with it, and copies it)
 function pairGate() {
   const g = $('#gate');
   g.hidden = false;
-  g.innerHTML = '<h1 class="h1">Pair this phone</h1><p class="dim">At home, on the Wi-Fi, open Haven from the TV, then Settings › Anywhere › ' +
+  g.innerHTML = '<span class="gmark">' + ico('key') + '</span><h1 class="h1">Pair this phone</h1><p class="dim">At home, on the Wi-Fi, open Haven from the TV, then Settings › Anywhere › ' +
     'Use Haven anywhere. It opens this page paired, and copies the key: if this page asks, paste it here.</p>' +
-    '<div class="row"><input id="key" placeholder="The key" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><button class="go" id="keygo">OK</button></div>' +
+    '<div class="row gkey"><input id="key" placeholder="The key" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><button class="go" id="keygo">OK</button></div>' +
     (navigator.clipboard && navigator.clipboard.readText ? '<button class="btn" id="paste" style="margin-top:18px">' + ico('copy') + 'Paste the key</button>' : '');
   const go = async (k) => {
     if (!Relay.take(k)) return toast("That isn't Haven's key");
@@ -765,6 +779,12 @@ function filmsRanked(l) {
     esc(t.title) + '</div><div class="s">' + esc([t.year, t.kind, (t.genres || [])[0]].filter(Boolean).join(' · ')) + '</div>' + (t.label ? '<div class="s">' + esc(t.label) + '</div>' : '') +
     (t.imdb ? '<div class="s">IMDb ' + (+t.imdb).toFixed(1) + '</div>' : '') + '</div>' + chev + '</div>'; }).join('') + '</div>';
 }
+// before anything is typed: what people watch now, three across (the TV's search opens the same way)
+function popular() {
+  const f = films(), seen = new Set();
+  const l = [].concat(f.trending || [], f.netflix || [], f.prime || [], f.netflixShows || []).filter((t) => t.poster && !seen.has(t.title) && seen.add(t.title)).slice(0, 15);
+  return l.length ? '<div class="sec">Popular now</div><div class="grid2p three">' + l.map((t) => posterCard(t)).join('') + '</div>' : '';
+}
 const filmsGrid = (l) => (l && l.length ? '<div class="grid2p">' + l.map((t) => posterCard(t)).join('') + '</div>' : none('Nothing here yet'));
 function filmRow(key, title, note, l, kind, at) {
   if (!l || !l.length) return '';
@@ -808,7 +828,7 @@ const DRAW = {
     const tv = S.tv || {}, on = tv.on !== false, p = S.playing, t = S.timer || {}, run = t.phase === 'Running', n = (S.notes_tv || []).length;
     return '<section class="wrow quick" data-card="quick">' +
       pill(on ? 'tv' : 'power', 'TV', on ? (p ? p.app : tv.away ? 'Another input' : 'On') : 'Off · tap for on', on ? 'data-go="remote"' : 'data-power="on"', on) +
-      pill('power', 'Air con', 'Press or schedule', 'data-go="ac"') +
+      pill('power', 'Air con', 'Press or plan', 'data-go="ac"') +
       pill('clock', 'Timer', run ? Math.max(1, Math.ceil((t.left - (Date.now() - seen)) / 60000)) + ' min left' : 'On the TV', 'data-go="timer"', run) +
       pill('film', 'Film night', 'Pick together', 'data-go="night"') +
       pill('chat', 'Message', 'Over what is on', 'data-go="remote|send"') +
@@ -834,7 +854,7 @@ const DRAW = {
     return cardOf('money', false, 'coins', 'AED 1,000', '<div class="gls">' + row('Sri Lanka', n0(m.lkr * 1000)) + row('India', n0(m.inr * 1000)) + (m.gold ? row('Gold 22K', n2(m.gold.k22)) : '') + '</div>', { c: C.teal }); },
   calendar: () => { const now = new Date(), ev = (S.calendar || [])[0], due = (S.dates || [])[0];
     return cardOf('calendar', false, 'cal', now.toLocaleDateString('en-GB', { weekday: 'long', ...TZ }), '<div class="wbig">' + now.toLocaleDateString('en-GB', { day: 'numeric', ...TZ }) + '</div><p class="wsoft two">' +
-      esc(due ? due.title + ' · ' + (due.days === 0 ? 'today' : due.days === 1 ? 'tomorrow' : 'in ' + due.days + ' days') : ev ? ev.name + ' · ' + ev.when : 'Nothing coming up') + '</p>', { go: due ? 'dates' : 'calendar', c: C.cobalt }); },
+      esc(due ? due.title + ', ' + (due.days === 0 ? 'today' : due.days === 1 ? 'tomorrow' : 'in ' + due.days + ' days') : ev ? ev.name + ', ' + ev.when : 'Nothing coming up') + '</p>', { go: due ? 'dates' : 'calendar', c: C.cobalt }); },
   clocks: () => { const l = (S.clocks || []).filter((x) => x.city !== 'Dubai').slice(0, 3);
     return l.length ? cardOf('clocks', false, 'clock', 'World clocks', '<div class="gls">' + l.map((x) => '<div class="gl"><span class="ellip">' + esc(x.city) + '</span><b>' + esc(x.time) + '</b></div>').join('') + '</div>', { c: C.cobalt }) : ''; },
   night: () => cardOf('night', false, 'film', 'Film night', '<div class="wt">What shall we watch?</div><p class="wsoft two">Everyone swipes on their own phone. The TV shows what you agree on.</p>', { c: C.magenta }),
@@ -1815,7 +1835,7 @@ const PAGES = {
   ] },
   films: { name: 'films', items: () => [
     ['search', () => '<div class="row" style="margin-top:4px"><input id="find" placeholder="Any film or series" enterkeyhint="search" autocomplete="off"><button class="go" id="findgo">' + ico('search') + '</button></div>' +
-      '<p class="sub" id="findnote" style="margin-top:10px">Everything on JustWatch: where it streams in the UAE, or the VPN location that gets it.</p><div id="found"></div>'],
+      '<p class="sub" id="findnote" style="margin-top:10px">Everything on JustWatch: where it streams in the UAE, or the VPN location that gets it.</p><div id="found">' + popular() + '</div>'],
     ['for you', () => (films().picks || []).length ? '<p class="sub" style="margin:4px 4px 16px">The TV learns from what you like, keep and play. Open a title to say what you think of it.</p><div class="gwide">' + films().picks.map(wideCard).join('') + '</div>' : none('Open a film or series and say what you think of it: the TV then picks more like it')],
     ['my list', () => (films().mine || []).length ? filmsGrid(films().mine) : none('Open a title and tap My list to keep it here and on the TV')],
     ['trending', () => filmsWide(films().trending)],
@@ -2259,7 +2279,13 @@ function wire(panel) {
     const go = async () => {
       const words = find.value.trim();
       const box = panel.querySelector('#found');
-      if (words.length < 2) { box.innerHTML = ''; return; }
+      if (words.length < 2) {
+        if (words || box.querySelector('.poster')) return;
+        panel.querySelector('#findnote').textContent = 'Everything on JustWatch: where it streams in the UAE, or the VPN location that gets it.';
+        box.innerHTML = popular();
+        box.querySelectorAll('[data-t]').forEach((el) => { press(el); el.onclick = () => openTitle(picked[+el.dataset.t]); });
+        return;
+      }
       panel.querySelector('#findnote').textContent = 'looking…';
       const j = await act('find', q('q', words), true);
       if (!j || !j.ok) return;
@@ -2815,13 +2841,27 @@ const condOf = (c, day) => c === 0 ? (day ? 'Sunny' : 'Clear') : c === 1 ? (day 
   80: 'Showers', 81: 'Showers', 82: 'Heavy showers', 85: 'Snow showers', 86: 'Snow showers', 95: 'Thunderstorm', 96: 'Thunderstorm with hail', 99: 'Thunderstorm with hail' })[c] || 'Cloudy';
 const compass = (d) => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round((((d % 360) + 360) % 360) / 45) % 8];
 const aqiSaid = (a) => a <= 50 ? 'Good' : a <= 100 ? 'Moderate' : a <= 150 ? 'Unhealthy for some' : a <= 200 ? 'Unhealthy' : a <= 300 ? 'Very unhealthy' : 'Hazardous';
+// Open-Meteo's code for the sky is now and then stuck at "clear" in the rain: checked against the rain and the cloud in
+// the same answer, as the TV does it (Weather.trueCode)
+const trueCode = (code, mm, cloud) => code > 3 ? code : mm >= 0.1 ? (mm < 0.25 ? 51 : mm < 2.5 ? 61 : mm < 7.6 ? 63 : 65) : Math.max(code, !(cloud >= 25) ? 0 : cloud < 50 ? 1 : cloud < 88 ? 2 : 3);
+function trueCodes(c, h, d) {
+  c.weather_code = trueCode(c.weather_code, (c.precipitation || 0) * 3600 / (c.interval || 3600), c.cloud_cover);
+  h.weather_code = h.weather_code.map((x, i) => x == null ? x : trueCode(x, (h.precipitation || [])[i] || 0, (h.cloud_cover || [])[i]));
+  d.weather_code = d.weather_code.map((x, i) => {
+    const l = h.weather_code.filter((_, k) => h.time[k].startsWith(d.time[i]) && +h.time[k].slice(11, 13) >= 6 && +h.time[k].slice(11, 13) <= 21), wet = l.filter((y) => y > 48);
+    if (x > 3 || !l.length) return x;
+    if (wet.length && ((d.precipitation_sum || [])[i] >= 1 || wet.length >= 3)) return Math.max(...wet);
+    return Math.max(x, [0, 1, 2, 3].reduce((a, y) => { const n = l.filter((z) => z === y).length * 10 + y; return n > a[1] && n > 9 ? [y, n] : a; }, [x, 0])[0]);
+  });
+}
 async function skyFor([city, country, lat, lon, tz], full) {
   const at = '?latitude=' + lat + '&longitude=' + lon + '&timezone=' + encodeURIComponent(tz);
   const [f, air] = await Promise.all([
-    fetch('https://api.open-meteo.com/v1/forecast' + at + '&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,wind_direction_10m,is_day,uv_index,surface_pressure,cloud_cover,visibility' +
-      '&hourly=temperature_2m,weather_code,is_day,precipitation_probability&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,precipitation_probability_max&forecast_days=8').then((r) => r.json()),
+    fetch('https://api.open-meteo.com/v1/forecast' + at + '&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,wind_direction_10m,is_day,uv_index,surface_pressure,cloud_cover,visibility,precipitation' +
+      '&hourly=temperature_2m,weather_code,is_day,precipitation_probability,precipitation,cloud_cover&daily=weather_code,precipitation_sum,temperature_2m_max,temperature_2m_min,sunrise,sunset,precipitation_probability_max&forecast_days=8').then((r) => r.json()),
     full ? fetch('https://air-quality-api.open-meteo.com/v1/air-quality' + at + '&current=us_aqi,pm2_5').then((r) => r.json()).catch(() => null) : null]);
   const c = f.current, h = f.hourly, d = f.daily, day = c.is_day === 1, a = (air && air.current) || {};
+  trueCodes(c, h, d);
   const start = Math.max(0, h.time.findIndex((t) => t.startsWith(c.time.slice(0, 13))));
   const hours = h.time.slice(start, start + 24).map((t, k) => ({ label: k ? t.slice(11) : 'Now', temp: Math.round(h.temperature_2m[start + k]), sky: skyOf(h.weather_code[start + k]),
     day: h.is_day[start + k] === 1, rain: (h.precipitation_probability || [])[start + k] || 0 }));

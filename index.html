@@ -13,7 +13,7 @@
 <meta name="format-detection" content="telephone=no">
 <link rel="apple-touch-icon" href="icon-180.png?v=3">
 <link rel="manifest" href="manifest.json">
-<link rel="stylesheet" href="app.css?v=39">
+<link rel="stylesheet" href="app.css?v=41">
 <title>Haven</title>
 </head>
 <body>
@@ -35,14 +35,16 @@
 <div id="now"></div>
 <nav id="bar"></nav>
 <div id="gate" hidden>
-  <h1 class="h1">Enter the code</h1>
-  <p class="dim">The TV is showing a four-digit code. This phone remembers it.</p>
-  <div class="row"><input id="code" inputmode="numeric" maxlength="4" placeholder="0000" autocomplete="one-time-code"><button class="go" id="codego">OK</button></div>
+  <span class="gmark"><svg viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="15" rx="2"/><path d="m17 2-5 5-5-5"/></svg></span>
+  <h1 class="h1">Pair this phone</h1>
+  <p class="dim">Type the four digits the TV is showing. It is asked only once.</p>
+  <label class="cells"><input id="code" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="one-time-code" aria-label="The four digits on the TV"><i></i><i></i><i></i><i></i></label>
+  <p class="gsay" id="gsay" role="status"></p>
 </div>
 <div id="toast"></div>
 <div id="dots" aria-hidden="true"><i></i></div>
 <div id="pull" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" pathLength="100"/></svg></div>
-<script src="app.js?v=39"></script>
-<script src="update.js?v=39"></script>
+<script src="app.js?v=41"></script>
+<script src="update.js?v=41"></script>
 </body>
 </html>
