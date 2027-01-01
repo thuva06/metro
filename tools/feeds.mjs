@@ -142,7 +142,40 @@ function fuel(html) {
   const now = months.find((m) => m.toLowerCase() === dated) || months[months.length - 1], before = months.find((m) => m !== now);
   const prices = o.rates.filter((j) => j !== head).map((j) => { const v = num(j, now); if (v == null) return null; const b = before ? num(j, before) : null; return { grade: String(j.type).trim(), now: v, change: b == null ? null : v - b }; }).filter(Boolean);
   const label = (k) => head[k] || k[0].toUpperCase() + k.slice(1);
-  return prices.length ? { month: label(now), before: before ? label(before) : '', prices } : null;
+  const year = /\b(20\d\d)\b/.exec(String(o.date || ''));
+  return prices.length ? { month: label(now), before: before ? label(before) : '', prices, at: year ? ym(+year[1], MONTHS.indexOf(now.toLowerCase())) : 0 } : null;
+}
+/** Months as plain numbers, so they compare: a year's twelve and then the next year's. */
+const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+const ym = (y, m) => m < 0 ? 0 : y * 12 + m;
+/** The month whose prices should be out by now (in Dubai): the next one's from the 28th on. */
+const fuelDue = () => { const d = new Date(Date.now() + 4 * 3600000); return ym(d.getUTCFullYear(), d.getUTCMonth()) + (d.getUTCDate() >= 28 ? 1 : 0); };
+/** The newest month of Gulf News' table of every month (the rates page's own can stay a month behind), as the TV's Money.kt. */
+function fuelTable(html) {
+  const from = [...html.matchAll(/<th[^>]*>\s*Date\s*<\/th>/gi)].map((m) => m.index).find((i) => /Diesel/i.test(html.slice(i, i + 600)));
+  if (from == null) return null;
+  const end = html.indexOf('</table>', from);
+  if (end < 0) return null;
+  const cells = (x, t) => [...x.matchAll(new RegExp('<' + t + '[^>]*>([\\s\\S]*?)</' + t + '>', 'g'))].map((m) => m[1].replace(/<[^>]+>/g, '').trim());
+  const [head, ...rows] = html.slice(from, end).split('</tr>');
+  const grades = cells(head, 'th').slice(1).map((g) => g.replace(/EPlus/i, 'E Plus'));
+  const months = new Map();
+  for (const row of rows) {
+    const c = cells(row, 'td'), m = /^([A-Za-z]+) (20\d\d)$/.exec(c[0] || ''), at = m ? ym(+m[2], MONTHS.indexOf(m[1].toLowerCase())) : 0;
+    if (at) months.set(at, c.slice(1).map((v) => { const n = parseFloat(v); return n >= 0.5 && n <= 15 ? n : null; }));
+  }
+  const at = Math.max(0, ...[...months.keys()].filter((m) => m <= fuelDue() + 1));
+  if (!at) return null;
+  const last = months.get(at - 1) || [], name = (m) => { const n = MONTHS[m % 12]; return n[0].toUpperCase() + n.slice(1); };
+  const prices = grades.map((grade, i) => { const now = months.get(at)[i]; return now == null ? null : { grade, now, change: last[i] == null ? null : now - last[i] }; }).filter(Boolean);
+  return prices.length >= 3 ? { month: name(at), before: last.length ? name(at - 1) : '', prices, at } : null;
+}
+async function fuelNow(page) {
+  let known = null;
+  try { known = page ? fuel(page) : null; } catch (e) { /* the page changed: the table below */ }
+  if (known && known.at >= fuelDue()) return known;
+  const table = await safe(text('https://gulfnews.com/gold-forex/historical-fuel-rates', 10000).then(fuelTable));
+  return table && (!known || table.at > known.at) ? table : known;
 }
 const closes = (chart) => {
   const ts = chart.timestamp || [], c = ((chart.indicators || {}).quote || [{}])[0].close || [];
@@ -172,7 +205,7 @@ async function money() {
     lkr: er.rates.LKR, inr: er.rates.INR, rates: Object.fromEntries(Object.entries(er.rates || {}).filter(([c, v]) => /^[A-Z]{3}$/.test(c) && Number.isFinite(v) && v > 0)), lkrWeekAgo: week ? week.lkr ?? null : null, inrWeekAgo: week ? week.inr ?? null : null, lkrMonth: lkrM, inrMonth: inrM,
     gold: isNaN(g24) ? null : { k24: karat(24), k22: karat(22), k21: karat(21), k18: karat(18), poun: karat(22) * 8, month, session },
     board: b ? b.karats.map((r) => ({ karat: r.karat, morning: r.morning, afternoon: r.afternoon, evening: r.evening, yesterday: r.yesterday, change: r.change })) : null,
-    fuel: page ? (() => { try { return fuel(page); } catch (e) { return null; } })() : null,
+    fuel: await fuelNow(page),
     at: Date.now(),
   };
 }
